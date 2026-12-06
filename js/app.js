@@ -1,0 +1,1249 @@
+/* 简陪练 · 节拍器精确调度、URL 作业参数解析、本地静默练习记录 */
+(function () {
+  'use strict';
+
+  var C = window.JianChords;
+  var SVG = window.JianSVG;
+  var Audio = window.AudioEngine;
+
+  var LS_THEME = 'jian_peilian_theme';
+  var LS_BEAT = 'jian_peilian_beat';
+  var LS_STRUM = 'jian_peilian_strum';
+  var LS_STATS = 'jian_peilian_stats';
+  var LS_LEVELS = 'jian_peilian_my_levels';
+  var LS_CHORDS = 'jian_peilian_my_chords';
+  var LOOKAHEAD = 0.12;   // 前瞻调度窗口（秒）
+  var TICK = 25;          // 调度器唤醒间隔（毫秒），仅用于唤醒，拍点时间以 AudioContext.currentTime 为准
+  var BPM_MIN = 40, BPM_MAX = 140;
+
+  // 拍号配置：拍数、Gemini 四色霓虹灯序（蓝→绿→黄→红）、强弱重音（2强/1次强/0弱）、每小节2次扫弦拍位
+  var SIGS = {
+    '4/4': { beats: 4, colors: ['blue', 'green', 'yellow', 'red'],                    accents: [2, 0, 1, 0],       strum2: [0, 2] },
+    '3/4': { beats: 3, colors: ['blue', 'green', 'red'],                              accents: [2, 0, 0],          strum2: [0, 2] },
+    '2/4': { beats: 2, colors: ['blue', 'red'],                                       accents: [2, 0],             strum2: [0, 1] },
+    '6/8': { beats: 6, colors: ['blue', 'green', 'green', 'yellow', 'green', 'red'],  accents: [2, 0, 0, 1, 0, 0], strum2: [0, 3] }
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var mem = {};
+  var store = {
+    get: function (k) {
+      try {
+        var v = localStorage.getItem(k);
+        if (v !== null) return v;
+      } catch (e) { /* 沙箱或隐私模式回退内存 */ }
+      return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null;
+    },
+    set: function (k, v) {
+      var s = String(v);
+      mem[k] = s;
+      try { localStorage.setItem(k, s); } catch (e) { /* 沙箱或隐私模式忽略 */ }
+    }
+  };
+  function clampInt(v, lo, hi, def) {
+    var n = parseInt(v, 10);
+    return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;
+  }
+
+  function readMyLevels() {
+    try {
+      var list = JSON.parse(store.get(LS_LEVELS));
+      return Array.isArray(list) ? list : [];
+    } catch (e) { return []; }
+  }
+  function saveMyLevels(list) {
+    store.set(LS_LEVELS, JSON.stringify(list));
+  }
+
+  function readMyChords() {
+    try {
+      var list = JSON.parse(store.get(LS_CHORDS));
+      return Array.isArray(list) ? list : [];
+    } catch (e) { return []; }
+  }
+  function syncCustomNames() {
+    var map = {};
+    readMyChords().forEach(function (c) { map[c.inst + ':' + c.id] = c.name; });
+    C.setCustomNames(map);
+  }
+  function saveMyChords(list) {
+    store.set(LS_CHORDS, JSON.stringify(list));
+    syncCustomNames();
+  }
+  syncCustomNames();
+
+  // ---------- URL 作业参数 ----------
+  function parseParams() {
+    var p = new URLSearchParams(location.search);
+    var inst = p.get('inst') === 'ukulele' ? 'ukulele' : 'guitar';
+    var seq = (p.get('chords') || '').split(',')
+      .map(function (s) { return s.trim(); })
+      .filter(function (id) { return id && C.get(inst, id); });
+    var assigned = seq.length > 0;
+    if (!assigned) seq = C.LEVELS[inst][0].seq.slice();
+
+    var sig = SIGS[p.get('sig')] ? p.get('sig') : '4/4';
+    var pStrum = p.get('strum');
+    var strum = ['1', '2', 'beat', 'off'].indexOf(pStrum) !== -1
+      ? pStrum
+      : (['1', '2', 'beat', 'off'].indexOf(store.get(LS_STRUM)) !== -1 ? store.get(LS_STRUM) : '1');
+    var pBeat = p.get('beat');
+    var beatMode = ['click', 'zh', 'en', 'mute'].indexOf(pBeat) !== -1
+      ? pBeat
+      : (['click', 'zh', 'en', 'mute'].indexOf(store.get(LS_BEAT)) !== -1 ? store.get(LS_BEAT) : 'click');
+
+    return {
+      inst: inst,
+      seq: seq,
+      sig: sig,
+      strum: strum,
+      beatMode: beatMode,
+      baseBpm: clampInt(p.get('bpm'), BPM_MIN, BPM_MAX, 60),
+      autoUp: p.get('autoUp') === '1',
+      lock: assigned && p.get('lock') === '1',
+      note: (p.get('note') || '').slice(0, 40)
+    };
+  }
+
+  var state = parseParams();
+  state.bpm = state.baseBpm;
+  state.idx = 0;
+  state.playing = false;
+  state.roundsSinceUp = 0;
+
+  // ---------- DOM ----------
+  var el = {
+    practice: $('practice'), teacher: $('teacher'), explorer: $('explorer'),
+    instPill: $('instPill'), instName: $('instName'), seqDots: $('seqDots'),
+    helpBtn: $('helpBtn'), themeBtn: $('themeBtn'),
+    curCard: $('curCard'), nextCard: $('nextCard'),
+    beatsBox: $('beats'), beats: [],
+    autoUpBtn: $('autoUpBtn'), playBtn: $('playBtn'),
+    bpmMinus: $('bpmMinus'), bpmPlus: $('bpmPlus'), bpmVal: $('bpmVal'),
+    statsLine: $('statsLine'),
+    drawer: $('drawer'), backdrop: $('backdrop'), drawerClose: $('drawerClose'),
+    noteBox: $('noteBox'), noteText: $('noteText'), drawerStats: $('drawerStats'),
+    beatSeg: $('beatSeg'), strumSeg: $('strumSeg'), sigSeg: $('sigSeg'),
+    levelBox: $('levelBox'), levelList: $('levelList'),
+    openExplorer: $('openExplorer'),
+    toTeacher: $('toTeacher'), toast: $('toast'),
+    modal: $('modal'), mTitle: $('mTitle'), mDesc: $('mDesc'),
+    mInput: $('mInput'), mCancel: $('mCancel'), mOk: $('mOk'),
+    tBack: $('tBack'), tInst: $('tInst'), tLevels: $('tLevels'),
+    tMyHead: $('tMyHead'), tMyLevels: $('tMyLevels'), tSeq: $('tSeq'),
+    tCats: $('tCats'), tLib: $('tLib'), tExplorer: $('tExplorer'),
+    tSig: $('tSig'), tStrum: $('tStrum'), tBeat: $('tBeat'),
+    tBpm: $('tBpm'), tBpmVal: $('tBpmVal'), tAutoUp: $('tAutoUp'),
+    tNote: $('tNote'), tNoteCount: $('tNoteCount'), tLock: $('tLock'),
+    tSaveLevel: $('tSaveLevel'), tGen: $('tGen'), tLink: $('tLink'),
+    eBack: $('eBack'), eInstBtn: $('eInstBtn'), eName: $('eName'), eAlts: $('eAlts'),
+    eTones: $('eTones'), eStrum: $('eStrum'), eDiagram: $('eDiagram'),
+    eFretMinus: $('eFretMinus'), eFretVal: $('eFretVal'), eFretPlus: $('eFretPlus'),
+    eMode: $('eMode'), eClear: $('eClear'), eSaveChord: $('eSaveChord'),
+    eCats: $('eCats'), eLib: $('eLib'),
+    eQueueTitle: $('eQueueTitle'), eQueueClear: $('eQueueClear'),
+    eQueue: $('eQueue'), eAdd: $('eAdd'), eSaveLv: $('eSaveLv'), eGo: $('eGo')
+  };
+
+  // ---------- 主题 ----------
+  function applyTheme(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', t === 'dark' ? '#0E0F12' : '#F4F7FB');
+  }
+  el.themeBtn.addEventListener('click', function () {
+    var t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    applyTheme(t);
+    store.set(LS_THEME, t);
+  });
+  applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+
+  // ---------- 静默练习记录 ----------
+  function dayKey(d) {
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function readStats() {
+    var s = null;
+    try { s = JSON.parse(store.get(LS_STATS)); } catch (e) { s = null; }
+    s = s || { last: '', today: 0, streak: 0 };
+    var today = dayKey(new Date());
+    var y = new Date(); y.setDate(y.getDate() - 1);
+    var alive = s.last === today || s.last === dayKey(y);
+    return { raw: s, today: s.last === today ? s.today : 0, streak: alive ? s.streak : 0 };
+  }
+  function addRound() {
+    var s = readStats().raw;
+    var today = dayKey(new Date());
+    var y = new Date(); y.setDate(y.getDate() - 1);
+    if (s.last === today) {
+      s.today += 1;
+    } else {
+      s.streak = s.last === dayKey(y) ? s.streak + 1 : 1;
+      s.today = 1;
+      s.last = today;
+    }
+    store.set(LS_STATS, JSON.stringify(s));
+  }
+  function statsText() {
+    var v = readStats();
+    return v.today || v.streak ? '今日已稳练 ' + v.today + ' 轮 · 连续 ' + v.streak + ' 天' : '';
+  }
+
+  // ---------- 渲染 ----------
+  function setCard(card, chordId, anchors) {
+    var chord = C.get(state.inst, chordId);
+    var name = card.querySelector('.chord-name');
+    var diagram = card.querySelector('.diagram');
+    name.textContent = '';
+    var nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = chord.name;
+    name.appendChild(nm);
+    if (chord.tag) {
+      var tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = chord.tag;
+      name.appendChild(tag);
+    }
+    diagram.textContent = '';
+    diagram.appendChild(SVG.render(chord, state.inst, anchors));
+  }
+
+  function renderCards() {
+    var cur = state.seq[state.idx];
+    var nxt = state.seq[(state.idx + 1) % state.seq.length];
+    setCard(el.curCard, cur, null);
+    setCard(el.nextCard, nxt, C.anchors(state.inst, cur, nxt));
+  }
+
+  function renderHeader() {
+    el.instName.textContent = C.INSTRUMENTS[state.inst].name;
+    el.instPill.setAttribute('data-inst', state.inst);
+    el.instPill.disabled = state.lock;
+    el.instPill.classList.toggle('is-locked', state.lock);
+    el.seqDots.textContent = '';
+    state.seq.forEach(function (_, i) {
+      var d = document.createElement('i');
+      if (i === state.idx) d.className = 'on';
+      el.seqDots.appendChild(d);
+    });
+  }
+
+  function renderDots() {
+    Array.prototype.forEach.call(el.seqDots.children, function (d, i) {
+      d.className = i === state.idx ? 'on' : '';
+    });
+  }
+
+  function renderBeatLights() {
+    var cfg = SIGS[state.sig];
+    el.beatsBox.textContent = '';
+    el.beats = [];
+    for (var i = 0; i < cfg.beats; i++) {
+      var light = document.createElement('i');
+      light.className = 'c-' + cfg.colors[i];
+      el.beatsBox.appendChild(light);
+      el.beats.push(light);
+    }
+  }
+
+  function renderBeat(b) {
+    el.beats.forEach(function (light, i) { light.classList.toggle('on', i === b); });
+  }
+
+  function bpmBounds() {
+    return state.lock
+      ? [Math.max(BPM_MIN, state.baseBpm - 10), Math.min(BPM_MAX, state.baseBpm + 10)]
+      : [BPM_MIN, BPM_MAX];
+  }
+
+  function renderBpm() {
+    var b = bpmBounds();
+    el.bpmVal.textContent = state.bpm;
+    el.bpmMinus.disabled = state.bpm - 1 < b[0];
+    el.bpmPlus.disabled = state.bpm + 1 > b[1];
+    el.autoUpBtn.setAttribute('aria-pressed', String(state.autoUp));
+  }
+
+  function renderStats() {
+    el.statsLine.textContent = statsText();
+    el.statsLine.classList.toggle('hide', state.playing);
+  }
+
+  function renderAll() {
+    renderHeader();
+    renderCards();
+    renderBeatLights();
+    renderBpm();
+    renderBeat(-1);
+    renderStats();
+  }
+
+  // ---------- 前瞻调度器 ----------
+  var sched = { timer: 0, raf: 0, nextTime: 0, beat: 0, idx: 0, queue: [], first: true, barsInRound: 0 };
+
+  function shouldStrum(beat, cfg) {
+    if (state.strum === 'off') return 0;
+    if (state.strum === '1') return beat === 0 ? 1 : 0;
+    if (state.strum === '2') return cfg.strum2.indexOf(beat) !== -1 ? (beat === 0 ? 1 : 0.78) : 0;
+    if (state.strum === 'beat') return beat === 0 ? 1 : 0.72;
+    return 0;
+  }
+
+  function scheduler() {
+    var ctx = Audio.context;
+    if (!state.playing || !ctx) return;
+    var cfg = SIGS[state.sig];
+    if (sched.nextTime < ctx.currentTime - 0.2) sched.nextTime = ctx.currentTime + 0.05;
+    while (sched.nextTime < ctx.currentTime + LOOKAHEAD) {
+      var t = sched.nextTime;
+      sched.queue.push({ time: t, beat: sched.beat, idx: sched.idx, last: sched.beat === cfg.beats - 1 });
+      Audio.playBeat(state.beatMode, sched.beat + 1, cfg.accents[sched.beat], t);
+      var gain = shouldStrum(sched.beat, cfg);
+      if (gain > 0) Audio.playChord(state.inst, state.seq[sched.idx], t, gain);
+      sched.nextTime += 60 / state.bpm;
+      sched.beat += 1;
+      if (sched.beat >= cfg.beats) {
+        sched.beat = 0;
+        sched.idx = (sched.idx + 1) % state.seq.length;
+      }
+    }
+    sched.timer = setTimeout(scheduler, TICK);
+  }
+
+  function draw() {
+    var now = Audio.context.currentTime;
+    while (sched.queue.length && sched.queue[0].time <= now) onBeat(sched.queue.shift());
+    sched.raf = requestAnimationFrame(draw);
+  }
+
+  function onBeat(ev) {
+    if (ev.beat === 0) {
+      if (sched.first) {
+        sched.first = false;
+      } else {
+        sched.barsInRound += 1;
+        if (ev.idx === 0) {
+          if (sched.barsInRound >= state.seq.length) roundDone();
+          sched.barsInRound = 0;
+        }
+      }
+      if (ev.idx !== state.idx) {
+        state.idx = ev.idx;
+        renderCards();
+        renderDots();
+      }
+      el.nextCard.classList.remove('is-preview');
+    }
+    if (ev.last) {
+      el.nextCard.classList.add('is-preview');
+    }
+    renderBeat(ev.beat);
+  }
+
+  function roundDone() {
+    addRound();
+    if (!state.autoUp) return;
+    state.roundsSinceUp += 1;
+    if (state.roundsSinceUp >= 4) {
+      state.roundsSinceUp = 0;
+      state.bpm = Math.min(state.bpm + 5, state.baseBpm + 20, BPM_MAX);
+      renderBpm();
+    }
+  }
+
+  function preloadCurrent() {
+    Audio.preload(state.inst, state.seq, state.beatMode, SIGS[state.sig].beats);
+  }
+
+  function start() {
+    Audio.unlock(); // 同步事件链内解锁（微信 / iOS）
+    preloadCurrent();
+    var ctx = Audio.context;
+    state.playing = true;
+    sched.nextTime = ctx.currentTime + 0.1;
+    sched.beat = 0;
+    sched.idx = state.idx;
+    sched.queue = [];
+    sched.first = true;
+    sched.barsInRound = 0;
+    el.playBtn.classList.add('is-playing');
+    el.playBtn.setAttribute('aria-label', '暂停');
+    renderStats();
+    scheduler();
+    sched.raf = requestAnimationFrame(draw);
+  }
+
+  function stop() {
+    if (!state.playing) return;
+    state.playing = false;
+    clearTimeout(sched.timer);
+    cancelAnimationFrame(sched.raf);
+    sched.queue = [];
+    Audio.silenceChord();
+    el.playBtn.classList.remove('is-playing');
+    el.playBtn.setAttribute('aria-label', '开始');
+    el.nextCard.classList.remove('is-preview');
+    renderBeat(-1);
+    renderStats();
+  }
+
+  function loadSequence(inst, seq, opts) {
+    stop();
+    state.inst = inst;
+    state.seq = seq.slice();
+    if (opts) {
+      if (opts.sig && SIGS[opts.sig]) state.sig = opts.sig;
+      if (opts.bpm) { state.bpm = opts.bpm; state.baseBpm = opts.bpm; }
+      if (opts.strum) state.strum = opts.strum;
+      if (opts.beat) state.beatMode = opts.beat;
+      if (opts.autoUp != null) state.autoUp = !!opts.autoUp;
+    }
+    state.idx = 0;
+    state.roundsSinceUp = 0;
+    renderAll();
+    preloadCurrent();
+  }
+
+  // ---------- 练琴主屏交互 ----------
+  el.playBtn.addEventListener('click', function () { state.playing ? stop() : start(); });
+
+  function stepBpm(d) {
+    var b = bpmBounds();
+    var v = state.bpm + d;
+    if (v < b[0] || v > b[1]) return;
+    state.bpm = v;
+    if (!state.lock) state.baseBpm = v;
+    state.roundsSinceUp = 0;
+    renderBpm();
+  }
+  el.bpmMinus.addEventListener('click', function () { stepBpm(-1); });
+  el.bpmPlus.addEventListener('click', function () { stepBpm(1); });
+
+  el.autoUpBtn.addEventListener('click', function () {
+    state.autoUp = !state.autoUp;
+    state.roundsSinceUp = 0;
+    renderBpm();
+  });
+
+  el.instPill.addEventListener('click', function () {
+    if (state.lock) return;
+    var inst = state.inst === 'guitar' ? 'ukulele' : 'guitar';
+    loadSequence(inst, C.LEVELS[inst][0].seq);
+  });
+
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
+
+  // ---------- 说明抽屉 ----------
+  function sameSeq(a, b) { return a.length === b.length && a.every(function (x, i) { return x === b[i]; }); }
+
+  function renderSeg(container, attr, activeVal) {
+    Array.prototype.forEach.call(container.children, function (b) {
+      b.classList.toggle('on', b.getAttribute(attr) === activeVal);
+    });
+  }
+
+  function renderDrawer() {
+    el.noteBox.hidden = !state.note;
+    el.noteText.textContent = state.note;
+    el.drawerStats.textContent = statsText();
+    renderSeg(el.beatSeg, 'data-beat', state.beatMode);
+    renderSeg(el.strumSeg, 'data-strum', state.strum);
+    renderSeg(el.sigSeg, 'data-sig', state.sig);
+    el.levelBox.hidden = state.lock;
+    el.levelList.textContent = '';
+    if (!state.lock) {
+      var myLevels = readMyLevels().filter(function (lv) { return lv.inst === state.inst; });
+      myLevels.concat(C.LEVELS[state.inst]).forEach(function (lv) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'level-item' + (sameSeq(lv.seq, state.seq) ? ' on' : '');
+        b.innerHTML = '<span></span><small></small>';
+        b.firstChild.textContent = lv.name + (lv.sig ? ' · ' + lv.sig : '');
+        b.lastChild.textContent = lv.seq.map(function (id) { return chordLabel(state.inst, id); }).join(' → ');
+        b.addEventListener('click', function () {
+          loadSequence(state.inst, lv.seq, lv.id ? lv : null);
+          closeDrawer();
+        });
+        el.levelList.appendChild(b);
+      });
+    }
+  }
+
+  function openDrawer() {
+    renderDrawer();
+    el.drawer.classList.add('open');
+    el.backdrop.classList.add('open');
+    el.drawer.setAttribute('aria-hidden', 'false');
+  }
+  function closeDrawer() {
+    el.drawer.classList.remove('open');
+    el.backdrop.classList.remove('open');
+    el.drawer.setAttribute('aria-hidden', 'true');
+  }
+  el.helpBtn.addEventListener('click', openDrawer);
+  el.drawerClose.addEventListener('click', closeDrawer);
+  el.backdrop.addEventListener('click', closeDrawer);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      if (!el.modal.hidden) closeModal(false);
+      else closeDrawer();
+    }
+  });
+
+  el.beatSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-beat]');
+    if (!b) return;
+    state.beatMode = b.getAttribute('data-beat');
+    store.set(LS_BEAT, state.beatMode);
+    preloadCurrent();
+    renderDrawer();
+  });
+
+  el.strumSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-strum]');
+    if (!b) return;
+    state.strum = b.getAttribute('data-strum');
+    store.set(LS_STRUM, state.strum);
+    if (state.strum === 'off') Audio.silenceChord();
+    renderDrawer();
+  });
+
+  el.sigSeg.addEventListener('click', function (e) {
+    if (state.lock) return;
+    var b = e.target.closest('[data-sig]');
+    if (!b) return;
+    var sig = b.getAttribute('data-sig');
+    if (!SIGS[sig] || sig === state.sig) return;
+    stop();
+    state.sig = sig;
+    renderBeatLights();
+    renderBeat(-1);
+    preloadCurrent();
+    renderDrawer();
+  });
+
+  el.openExplorer.addEventListener('click', function () {
+    if (state.lock) return;
+    stop();
+    closeDrawer();
+    openExplorer('practice');
+  });
+
+  el.toTeacher.addEventListener('click', function () {
+    function proceed() {
+      state.lock = false;
+      stop();
+      closeDrawer();
+      openTeacher();
+    }
+    if (state.lock) {
+      askConfirm({
+        title: '解锁作业',
+        desc: '这是老师锁定的作业。确定解锁并切换到老师派发台吗？'
+      }).then(function (ok) { if (ok) proceed(); });
+    } else {
+      proceed();
+    }
+  });
+
+  // ---------- 老师端 · 作业派发台 ----------
+  var draft = null;
+  var tCat = 'all';
+
+  function chordLabel(inst, id) {
+    var c = C.get(inst, id);
+    if (!c) return id;
+    return c.tag ? c.name + '(' + c.tag + ')' : c.name;
+  }
+
+  function chip(text, on, onClick) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip' + (on ? ' on' : '');
+    b.textContent = text;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function renderCatTabs(container, current, includeAll, onSelect) {
+    container.textContent = '';
+    var list = includeAll ? [{ id: 'all', name: '全部' }].concat(C.CATEGORIES) : C.CATEGORIES;
+    list.forEach(function (cat) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cat-tab' + (cat.id === current ? ' on' : '');
+      b.textContent = cat.name;
+      b.addEventListener('click', function () { onSelect(cat.id); });
+      container.appendChild(b);
+    });
+  }
+
+  function renderSeqEditor(container, inst, seq, emptyHint, onChange) {
+    container.textContent = '';
+    if (!seq.length) {
+      var empty = document.createElement('span');
+      empty.className = 'seq-empty';
+      empty.textContent = emptyHint;
+      container.appendChild(empty);
+      return;
+    }
+    seq.forEach(function (id, i) {
+      var item = document.createElement('span');
+      item.className = 'seq-item';
+      if (i > 0) {
+        var mv = document.createElement('button');
+        mv.type = 'button';
+        mv.className = 'mv';
+        mv.textContent = '‹';
+        mv.setAttribute('aria-label', '前移');
+        mv.addEventListener('click', function () {
+          var t = seq[i - 1]; seq[i - 1] = seq[i]; seq[i] = t;
+          onChange();
+        });
+        item.appendChild(mv);
+      }
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'del';
+      del.textContent = chordLabel(inst, id) + ' ×';
+      del.addEventListener('click', function () {
+        seq.splice(i, 1);
+        onChange();
+      });
+      item.appendChild(del);
+      container.appendChild(item);
+    });
+  }
+
+  function renderTeacher() {
+    Array.prototype.forEach.call(el.tInst.children, function (b) {
+      b.classList.toggle('on', b.getAttribute('data-inst') === draft.inst);
+    });
+
+    el.tLevels.textContent = '';
+    C.LEVELS[draft.inst].forEach(function (lv) {
+      el.tLevels.appendChild(chip(lv.name, sameSeq(lv.seq, draft.seq), function () {
+        draft.seq = lv.seq.slice();
+        renderTeacher();
+      }));
+    });
+
+    // 老师自建关卡（本机持久化，可一键载入或删除）
+    var allMine = readMyLevels();
+    var mine = allMine.filter(function (lv) { return lv.inst === draft.inst; });
+    el.tMyHead.hidden = !mine.length;
+    el.tMyLevels.hidden = !mine.length;
+    el.tMyLevels.textContent = '';
+    mine.forEach(function (lv) {
+      var wrap = document.createElement('span');
+      wrap.className = 'custom-lv' + (sameSeq(lv.seq, draft.seq) && lv.sig === draft.sig ? ' on' : '');
+      var pick = document.createElement('button');
+      pick.type = 'button';
+      pick.className = 'lv-pick';
+      pick.textContent = lv.name;
+      pick.addEventListener('click', function () {
+        draft.seq = lv.seq.slice();
+        draft.sig = SIGS[lv.sig] ? lv.sig : '4/4';
+        draft.bpm = clampInt(lv.bpm, BPM_MIN, BPM_MAX, 60);
+        draft.autoUp = !!lv.autoUp;
+        draft.strum = lv.strum || '1';
+        draft.beat = lv.beat || 'click';
+        draft.note = (lv.note || '').slice(0, 40);
+        renderTeacher();
+        toast('已载入关卡：' + lv.name);
+      });
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'lv-del';
+      del.textContent = '×';
+      del.setAttribute('aria-label', '删除关卡');
+      del.addEventListener('click', function () {
+        saveMyLevels(readMyLevels().filter(function (x) { return x.id !== lv.id; }));
+        renderTeacher();
+      });
+      wrap.appendChild(pick);
+      wrap.appendChild(del);
+      el.tMyLevels.appendChild(wrap);
+    });
+
+    renderSeqEditor(el.tSeq, draft.inst, draft.seq, '从下方和弦库点选', renderTeacher);
+
+    renderCatTabs(el.tCats, tCat, true, function (id) {
+      tCat = id;
+      renderTeacher();
+    });
+
+    el.tLib.textContent = '';
+    if (tCat !== 'custom') {
+      Object.keys(C.CHORDS[draft.inst]).forEach(function (id) {
+        var ch = C.CHORDS[draft.inst][id];
+        if (tCat !== 'all' && ch.cat !== tCat) return;
+        el.tLib.appendChild(chip(chordLabel(draft.inst, id), false, function () {
+          if (draft.seq.length >= 12) return toast('最多 12 个和弦');
+          draft.seq.push(id);
+          renderTeacher();
+        }));
+      });
+    }
+    if (tCat === 'all' || tCat === 'custom') {
+      var myChords = readMyChords().filter(function (c) { return c.inst === draft.inst; });
+      if (tCat === 'custom' && !myChords.length) {
+        var emptyC = document.createElement('span');
+        emptyC.className = 'seq-empty';
+        emptyC.textContent = '暂无自定义和弦，点右上角「指板探索 / 自编」收藏';
+        el.tLib.appendChild(emptyC);
+      }
+      myChords.forEach(function (c) {
+        el.tLib.appendChild(chip(c.name, false, function () {
+          if (draft.seq.length >= 12) return toast('最多 12 个和弦');
+          draft.seq.push(c.id);
+          renderTeacher();
+        }));
+      });
+    }
+
+    renderSeg(el.tSig, 'data-sig', draft.sig);
+    renderSeg(el.tStrum, 'data-strum', draft.strum);
+    renderSeg(el.tBeat, 'data-beat', draft.beat);
+
+    el.tBpm.value = draft.bpm;
+    el.tBpmVal.textContent = draft.bpm;
+    el.tAutoUp.checked = draft.autoUp;
+    el.tNote.value = draft.note;
+    el.tNoteCount.textContent = draft.note.length + '/40';
+    el.tLock.checked = draft.lock;
+  }
+
+  function openTeacher() {
+    draft = {
+      inst: state.inst,
+      seq: state.seq.slice(),
+      sig: state.sig,
+      strum: state.strum,
+      beat: state.beatMode,
+      bpm: state.baseBpm,
+      autoUp: state.autoUp,
+      note: state.note,
+      lock: true
+    };
+    el.tLink.hidden = true;
+    renderTeacher();
+    el.practice.hidden = true;
+    el.explorer.hidden = true;
+    el.teacher.hidden = false;
+    el.teacher.scrollTop = 0;
+  }
+
+  el.tBack.addEventListener('click', function () {
+    el.teacher.hidden = true;
+    el.practice.hidden = false;
+    renderAll();
+  });
+
+  el.tExplorer.addEventListener('click', function () {
+    openExplorer('teacher');
+  });
+
+  el.tInst.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-inst]');
+    if (!b || b.getAttribute('data-inst') === draft.inst) return;
+    draft.inst = b.getAttribute('data-inst');
+    draft.seq = C.LEVELS[draft.inst][0].seq.slice();
+    renderTeacher();
+  });
+
+  el.tSig.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-sig]');
+    if (!b) return;
+    draft.sig = b.getAttribute('data-sig');
+    renderTeacher();
+  });
+  el.tStrum.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-strum]');
+    if (!b) return;
+    draft.strum = b.getAttribute('data-strum');
+    renderTeacher();
+  });
+  el.tBeat.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-beat]');
+    if (!b) return;
+    draft.beat = b.getAttribute('data-beat');
+    renderTeacher();
+  });
+
+  el.tBpm.addEventListener('input', function () {
+    draft.bpm = clampInt(el.tBpm.value, BPM_MIN, BPM_MAX, 60);
+    el.tBpmVal.textContent = draft.bpm;
+  });
+  el.tAutoUp.addEventListener('change', function () { draft.autoUp = el.tAutoUp.checked; });
+  el.tLock.addEventListener('change', function () { draft.lock = el.tLock.checked; });
+  el.tNote.addEventListener('input', function () {
+    draft.note = el.tNote.value.slice(0, 40);
+    el.tNoteCount.textContent = draft.note.length + '/40';
+  });
+
+  el.tSaveLevel.addEventListener('click', function () {
+    if (draft.seq.length < 2) return toast('请至少选择 2 个和弦再保存');
+    askInput({
+      title: '存为我的关卡',
+      placeholder: '如：《小星星》或 第3周作业',
+      maxLength: 20
+    }).then(function (name) {
+      if (name == null) return;
+      name = name.trim().slice(0, 20);
+      if (!name) return toast('名称不能为空');
+      var list = readMyLevels();
+      list.unshift({
+        id: 'lv_' + Date.now(),
+        name: name,
+        inst: draft.inst,
+        seq: draft.seq.slice(),
+        sig: draft.sig,
+        strum: draft.strum,
+        beat: draft.beat,
+        bpm: draft.bpm,
+        autoUp: draft.autoUp,
+        note: draft.note
+      });
+      saveMyLevels(list.slice(0, 30));
+      renderTeacher();
+      toast('已保存到「我的关卡」');
+    });
+  });
+
+  function buildLink(d) {
+    var base = location.href.split(/[?#]/)[0];
+    var q = '?inst=' + d.inst +
+      '&chords=' + d.seq.join(',') +
+      '&sig=' + encodeURIComponent(d.sig) +
+      '&strum=' + d.strum +
+      '&beat=' + d.beat +
+      '&bpm=' + d.bpm +
+      '&autoUp=' + (d.autoUp ? 1 : 0) +
+      '&lock=' + (d.lock ? 1 : 0);
+    var note = d.note.trim();
+    if (note) q += '&note=' + encodeURIComponent(note);
+    return base + q;
+  }
+
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return legacyCopy(text); });
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  el.tGen.addEventListener('click', function () {
+    if (draft.seq.length < 2) return toast('请至少选择 2 个和弦');
+    var link = buildLink(draft);
+    el.tLink.value = link;
+    el.tLink.hidden = false;
+    copyText(link).then(function (ok) {
+      if (ok) {
+        toast('已复制，可直接粘贴发给微信学生/家长');
+      } else {
+        el.tLink.select();
+        toast('请长按复制下方链接');
+      }
+    });
+  });
+
+  // ---------- 和弦探索 · 交互指板与和弦库 ----------
+  var exp = {
+    from: 'practice',
+    inst: 'guitar',
+    frets: [],
+    baseFret: 1,
+    mode: 'finger', // 'finger' | 'note' | 'degree'
+    cat: 'open',
+    queue: []
+  };
+
+  function loadExplorerChord(id) {
+    var ch = C.get(exp.inst, id);
+    if (!ch) return;
+    exp.frets = ch.frets.slice();
+    exp.baseFret = ch.baseFret || 1;
+    renderExplorer();
+  }
+
+  function openExplorer(from) {
+    exp.from = from;
+    exp.inst = from === 'teacher' ? draft.inst : state.inst;
+    exp.queue = from === 'teacher' ? draft.seq : state.seq.slice();
+    var initialId = exp.queue[0] || C.LEVELS[exp.inst][0].seq[0];
+    var ch = C.get(exp.inst, initialId) || C.CHORDS[exp.inst].C;
+    exp.frets = ch.frets.slice();
+    exp.baseFret = ch.baseFret || 1;
+    el.practice.hidden = true;
+    el.teacher.hidden = true;
+    el.explorer.hidden = false;
+    el.explorer.scrollTop = 0;
+    renderExplorer();
+  }
+
+  function closeExplorer() {
+    el.explorer.hidden = true;
+    if (exp.from === 'teacher') {
+      el.teacher.hidden = false;
+      renderTeacher();
+    } else {
+      el.practice.hidden = false;
+      renderAll();
+    }
+  }
+
+  function renderExplorer() {
+    el.eInstBtn.textContent = C.INSTRUMENTS[exp.inst].name + (exp.from === 'practice' ? ' ⇄' : '');
+    el.eInstBtn.disabled = exp.from === 'teacher';
+
+    var matchId = C.findMatch(exp.inst, exp.frets);
+    var std = matchId ? C.CHORDS[exp.inst][matchId] : null;
+    var info = C.analyze(exp.inst, exp.frets);
+
+    // 实时识别结果
+    if (info.primary) {
+      el.eName.textContent = info.primary.name;
+      el.eAlts.textContent = info.alts.length ? '也可作 ' + info.alts.join(' / ') : (std && std.tag ? std.tag : '');
+    } else if (info.soundedCount === 1) {
+      el.eName.textContent = info.tones[0].note;
+      el.eAlts.textContent = '单音';
+    } else if (info.soundedCount === 0) {
+      el.eName.textContent = '—';
+      el.eAlts.textContent = '';
+    } else {
+      el.eName.textContent = '自定义和声';
+      el.eAlts.textContent = '';
+    }
+
+    el.eTones.textContent = '';
+    if (!info.tones.length) {
+      el.eTones.textContent = '点击指板任意品格或下方和弦开始探索';
+    } else {
+      info.tones.forEach(function (t, idx) {
+        if (idx > 0) el.eTones.appendChild(document.createTextNode(' · '));
+        var sp = document.createElement('span');
+        if (t.degree === 'R') sp.className = 't-root';
+        sp.textContent = t.degree ? t.note + '(' + t.degree + ')' : t.note;
+        el.eTones.appendChild(sp);
+      });
+    }
+
+    // 交互矢量和弦图
+    var viewChord = {
+      name: info.primary ? info.primary.name : '自定义',
+      frets: exp.frets,
+      fingers: std ? std.fingers : exp.frets.map(function () { return 0; }),
+      barre: std ? std.barre : null,
+      baseFret: exp.baseFret
+    };
+    el.eDiagram.textContent = '';
+    el.eDiagram.appendChild(SVG.render(viewChord, exp.inst, null, {
+      labelMode: exp.mode,
+      analysis: info,
+      interactive: true
+    }));
+
+    // 工具栏
+    el.eFretVal.textContent = exp.baseFret + 'fr';
+    el.eFretMinus.disabled = exp.baseFret <= 1;
+    el.eFretPlus.disabled = exp.baseFret >= 8;
+    Array.prototype.forEach.call(el.eMode.children, function (b) {
+      b.classList.toggle('on', b.getAttribute('data-mode') === exp.mode);
+    });
+
+    // 标准和弦库 + 自定义收藏库
+    renderCatTabs(el.eCats, exp.cat, false, function (id) {
+      exp.cat = id;
+      renderExplorer();
+    });
+    el.eLib.textContent = '';
+    if (exp.cat === 'custom') {
+      var curCustomId = C.encodeCustom(exp.frets);
+      var myChords = readMyChords().filter(function (c) { return c.inst === exp.inst; });
+      if (!myChords.length) {
+        var emptyC = document.createElement('span');
+        emptyC.className = 'seq-empty';
+        emptyC.textContent = '在上方指板点选指法后，点「收藏到和弦库」即可保存在这里';
+        el.eLib.appendChild(emptyC);
+      }
+      myChords.forEach(function (c) {
+        var wrap = document.createElement('span');
+        wrap.className = 'custom-lv' + (c.id === curCustomId ? ' on' : '');
+        var pick = document.createElement('button');
+        pick.type = 'button';
+        pick.className = 'lv-pick';
+        pick.textContent = c.name;
+        pick.addEventListener('click', function () {
+          loadExplorerChord(c.id);
+          Audio.playFrets(exp.inst, exp.frets);
+        });
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'lv-del';
+        del.textContent = '×';
+        del.setAttribute('aria-label', '删除自定义和弦');
+        del.addEventListener('click', function () {
+          saveMyChords(readMyChords().filter(function (x) { return !(x.inst === c.inst && x.id === c.id); }));
+          renderExplorer();
+        });
+        wrap.appendChild(pick);
+        wrap.appendChild(del);
+        el.eLib.appendChild(wrap);
+      });
+    } else {
+      Object.keys(C.CHORDS[exp.inst]).forEach(function (id) {
+        var ch = C.CHORDS[exp.inst][id];
+        if (ch.cat !== exp.cat) return;
+        el.eLib.appendChild(chip(chordLabel(exp.inst, id), id === matchId, function () {
+          loadExplorerChord(id);
+          Audio.playFrets(exp.inst, exp.frets);
+        }));
+      });
+    }
+
+    // 待练 / 作业序列
+    el.eQueueTitle.innerHTML = exp.from === 'teacher'
+      ? '作业序列 <small>添加后返回派发台生成链接</small>'
+      : '待练序列 <small>至少 2 个即可开练或存为新关</small>';
+    el.eSaveLv.hidden = exp.from === 'teacher';
+    el.eGo.textContent = exp.from === 'teacher' ? '完成并返回' : '开始练琴';
+    renderSeqEditor(el.eQueue, exp.inst, exp.queue, '点击上方「+ 加入下方序列」编排和弦', renderExplorer);
+  }
+
+  el.eBack.addEventListener('click', closeExplorer);
+
+  el.eInstBtn.addEventListener('click', function () {
+    if (exp.from === 'teacher') return;
+    exp.inst = exp.inst === 'guitar' ? 'ukulele' : 'guitar';
+    exp.queue = C.LEVELS[exp.inst][0].seq.slice();
+    loadExplorerChord(exp.queue[0]);
+  });
+
+  el.eDiagram.addEventListener('click', function (e) {
+    var hit = e.target.closest('.hit');
+    if (!hit) return;
+    var si = parseInt(hit.getAttribute('data-s'), 10);
+    var fr = parseInt(hit.getAttribute('data-f'), 10);
+    var tuning = C.INSTRUMENTS[exp.inst].tuning;
+
+    if (fr === 0) {
+      exp.frets[si] = exp.frets[si] === 0 ? -1 : 0;
+    } else {
+      exp.frets[si] = exp.frets[si] === fr ? 0 : fr;
+    }
+    if (exp.frets[si] >= 0) Audio.playNote(tuning[si] + exp.frets[si]);
+    renderExplorer();
+  });
+
+  el.eStrum.addEventListener('click', function () {
+    var hasSound = exp.frets.some(function (f) { return f >= 0; });
+    if (!hasSound) return toast('先在指板上点选至少一根发声的弦');
+    Audio.playFrets(exp.inst, exp.frets);
+  });
+
+  el.eFretMinus.addEventListener('click', function () {
+    if (exp.baseFret <= 1) return;
+    exp.baseFret -= 1;
+    renderExplorer();
+  });
+  el.eFretPlus.addEventListener('click', function () {
+    if (exp.baseFret >= 8) return;
+    exp.baseFret += 1;
+    renderExplorer();
+  });
+
+  el.eMode.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-mode]');
+    if (!b) return;
+    exp.mode = b.getAttribute('data-mode');
+    renderExplorer();
+  });
+
+  el.eClear.addEventListener('click', function () {
+    exp.frets = exp.frets.map(function () { return -1; });
+    renderExplorer();
+  });
+
+  el.eSaveChord.addEventListener('click', function () {
+    var hasSound = exp.frets.some(function (f) { return f >= 0; });
+    if (!hasSound) return toast('请先在指板上点选和弦指法');
+    var info = C.analyze(exp.inst, exp.frets);
+    var defName = info.primary ? info.primary.name : '自编和弦';
+    askInput({
+      title: '收藏到和弦库',
+      placeholder: '如：Cmaj7 高把位',
+      defaultValue: defName,
+      maxLength: 16
+    }).then(function (name) {
+      if (name == null) return;
+      name = name.trim().slice(0, 16);
+      if (!name) return toast('名称不能为空');
+      var id = C.encodeCustom(exp.frets);
+      var list = readMyChords().filter(function (x) { return !(x.inst === exp.inst && x.id === id); });
+      list.unshift({ id: id, inst: exp.inst, name: name });
+      saveMyChords(list.slice(0, 60));
+      exp.cat = 'custom';
+      renderExplorer();
+      toast('已收藏到和弦库「自定义」');
+    });
+  });
+
+  el.eQueueClear.addEventListener('click', function () {
+    exp.queue.length = 0;
+    renderExplorer();
+  });
+
+  el.eAdd.addEventListener('click', function () {
+    var hasSound = exp.frets.some(function (f) { return f >= 0; });
+    if (!hasSound) return toast('请先点选和弦指法');
+    if (exp.queue.length >= 12) return toast('最多 12 个和弦');
+    var customId = C.encodeCustom(exp.frets);
+    var hasSaved = readMyChords().some(function (c) { return c.inst === exp.inst && c.id === customId; });
+    var id = hasSaved ? customId : (C.findMatch(exp.inst, exp.frets) || customId);
+    exp.queue.push(id);
+    renderExplorer();
+    toast('已加入：' + chordLabel(exp.inst, id));
+  });
+
+  el.eSaveLv.addEventListener('click', function () {
+    if (exp.queue.length < 2) return toast('请至少加入 2 个和弦再建关卡');
+    askInput({
+      title: '存为新关卡',
+      placeholder: '如：民谣七和弦练习',
+      maxLength: 20
+    }).then(function (name) {
+      if (name == null) return;
+      name = name.trim().slice(0, 20);
+      if (!name) return toast('名称不能为空');
+      var list = readMyLevels();
+      list.unshift({
+        id: 'lv_' + Date.now(),
+        name: name,
+        inst: exp.inst,
+        seq: exp.queue.slice(),
+        sig: state.sig,
+        strum: state.strum,
+        beat: state.beatMode,
+        bpm: state.bpm,
+        autoUp: state.autoUp,
+        note: ''
+      });
+      saveMyLevels(list.slice(0, 30));
+      toast('已新建关卡「' + name + '」，可在关卡列表或派发台随时使用');
+    });
+  });
+
+  el.eGo.addEventListener('click', function () {
+    if (exp.from === 'teacher') {
+      closeExplorer();
+      return;
+    }
+    if (exp.queue.length < 2) return toast('请至少加入 2 个和弦');
+    el.explorer.hidden = true;
+    el.practice.hidden = false;
+    loadSequence(exp.inst, exp.queue);
+  });
+
+  // ---------- 应用内弹窗 ----------
+  var modalState = null;
+
+  function closeModal(accepted) {
+    if (!modalState) return;
+    var cur = modalState;
+    modalState = null;
+    el.modal.hidden = true;
+    el.modal.setAttribute('aria-hidden', 'true');
+    if (cur.isInput) cur.resolve(accepted ? el.mInput.value : null);
+    else cur.resolve(!!accepted);
+  }
+
+  function openModal(opts) {
+    if (modalState) closeModal(false);
+    return new Promise(function (resolve) {
+      modalState = { resolve: resolve, isInput: !!opts.isInput };
+      el.mTitle.textContent = opts.title || '';
+      if (opts.desc) {
+        el.mDesc.textContent = opts.desc;
+        el.mDesc.hidden = false;
+      } else {
+        el.mDesc.hidden = true;
+      }
+      if (opts.isInput) {
+        el.mInput.hidden = false;
+        el.mInput.placeholder = opts.placeholder || '';
+        el.mInput.maxLength = opts.maxLength || 24;
+        el.mInput.value = opts.defaultValue || '';
+      } else {
+        el.mInput.hidden = true;
+        el.mInput.value = '';
+      }
+      el.modal.hidden = false;
+      el.modal.setAttribute('aria-hidden', 'false');
+      setTimeout(function () {
+        if (opts.isInput) {
+          el.mInput.focus();
+          if (opts.defaultValue) el.mInput.select();
+        } else {
+          el.mOk.focus();
+        }
+      }, 20);
+    });
+  }
+
+  function askInput(opts) {
+    return openModal({
+      isInput: true,
+      title: opts.title,
+      placeholder: opts.placeholder,
+      defaultValue: opts.defaultValue,
+      maxLength: opts.maxLength
+    });
+  }
+
+  function askConfirm(opts) {
+    return openModal({
+      isInput: false,
+      title: opts.title,
+      desc: opts.desc
+    });
+  }
+
+  el.mCancel.addEventListener('click', function () { closeModal(false); });
+  el.mOk.addEventListener('click', function () { closeModal(true); });
+  el.modal.addEventListener('click', function (e) { if (e.target === el.modal) closeModal(false); });
+  el.mInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      closeModal(true);
+    }
+  });
+
+  // ---------- Toast ----------
+  var toastTimer = 0;
+  function toast(msg) {
+    el.toast.textContent = msg;
+    el.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.toast.classList.remove('show'); }, 2200);
+  }
+
+  // ---------- 启动 ----------
+  renderAll();
+  preloadCurrent();
+})();
