@@ -542,6 +542,10 @@ html.is-orient-active .orient-btn { color: var(--accent-primary); background: va
 }
 
 /* ---------- 手机竖屏比例优化 ---------- */
+html.is-mobile-portrait .topbar {
+  height: 52px;
+  padding: 4px 10px 0;
+}
 html.is-mobile-portrait .stage {
   align-items: center;
   gap: 10px;
@@ -562,10 +566,10 @@ html.is-mobile-portrait .card-next {
   max-height: 82%;
   padding: 10px 5px 10px;
 }
-html.is-mobile-portrait .card-cur .nm { font-size: clamp(26px, min(6vh, 9.2vw), 46px); }
-html.is-mobile-portrait .card-cur .chord-name.is-long .nm { font-size: clamp(20px, min(5vh, 7.2vw), 36px); }
-html.is-mobile-portrait .card-next .nm { font-size: clamp(16px, min(3.4vh, 5.2vw), 24px); }
-html.is-mobile-portrait .card-next .chord-name.is-long .nm { font-size: clamp(13px, min(2.8vh, 4.2vw), 20px); }
+html.is-mobile-portrait .card-cur .nm { font-size: clamp(32px, min(7.2vh, 11.2vw), 54px); }
+html.is-mobile-portrait .card-cur .chord-name.is-long .nm { font-size: clamp(24px, min(5.6vh, 8.2vw), 40px); }
+html.is-mobile-portrait .card-next .nm { font-size: clamp(20px, min(4.2vh, 6.5vw), 30px); }
+html.is-mobile-portrait .card-next .chord-name.is-long .nm { font-size: clamp(15px, min(3.2vh, 4.8vw), 22px); }
 html.is-mobile-portrait .card-cur .tag { font-size: clamp(11px, 3vw, 14px); }
 html.is-mobile-portrait .card-next .tag { font-size: 10px; }
 html.is-mobile-portrait .diagram {
@@ -584,7 +588,7 @@ html.is-mobile-portrait .card-next .chord-svg {
   max-height: min(34dvh, 250px);
 }
 html.is-mobile-portrait .dock {
-  padding: 6px 12px calc(8px + env(safe-area-inset-bottom));
+  padding: 6px 12px calc(12px + env(safe-area-inset-bottom));
 }
 html.is-mobile-portrait .controls { gap: 6px; }
 html.is-mobile-portrait .play-btn { width: 66px; height: 66px; }
@@ -613,51 +617,52 @@ html.is-landscape-mode .app {
   height: 100%;
   max-width: none;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(122px, 18vmax, 162px);
-  grid-template-rows: 34px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(138px, 19vmax, 176px);
+  grid-template-rows: 40px minmax(0, 1fr);
   grid-template-areas:
     "topbar rail"
     "stage  rail";
-  column-gap: 10px;
-  row-gap: 4px;
+  column-gap: 12px;
+  row-gap: 8px;
   padding:
-    max(4px, env(safe-area-inset-top))
-    max(8px, env(safe-area-inset-right))
-    max(4px, env(safe-area-inset-bottom))
-    max(8px, env(safe-area-inset-left));
+    max(10px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
 }
 html.is-sim-landscape .app {
-  padding: 4px max(8px, env(safe-area-inset-top)) 4px max(8px, env(safe-area-inset-bottom));
+  padding: 10px max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
 }
 
 html.is-landscape-mode .topbar {
   grid-area: topbar;
-  height: 34px;
+  height: 40px;
   padding: 0 2px;
 }
 html.is-landscape-mode .inst-pill {
-  height: 28px;
-  padding: 0 10px 0 8px;
-  font-size: 13px;
-  gap: 5px;
+  height: 34px;
+  padding: 0 12px 0 10px;
+  font-size: 14px;
+  gap: 6px;
 }
-html.is-landscape-mode .inst-pill .ico { width: 16px; height: 16px; }
-html.is-landscape-mode .inst-pill .ico-swap { width: 14px; height: 14px; }
-html.is-landscape-mode .seq-dots { gap: 5px; }
-html.is-landscape-mode .seq-dots i { width: 7px; height: 7px; }
-html.is-landscape-mode .seq-dots i.on { width: 18px; }
-html.is-landscape-mode .icon-btn { width: 32px; height: 32px; }
-html.is-landscape-mode .icon-btn .ico { width: 18px; height: 18px; }
+html.is-landscape-mode .inst-pill .ico { width: 18px; height: 18px; }
+html.is-landscape-mode .inst-pill .ico-swap { width: 15px; height: 15px; }
+html.is-landscape-mode .seq-dots { gap: 6px; }
+html.is-landscape-mode .seq-dots i { width: 8px; height: 8px; }
+html.is-landscape-mode .seq-dots i.on { width: 22px; }
+html.is-landscape-mode .top-actions { gap: 6px; }
+html.is-landscape-mode .icon-btn { width: 38px; height: 38px; }
+html.is-landscape-mode .icon-btn .ico { width: 20px; height: 20px; }
 
 html.is-landscape-mode .stage {
   grid-area: stage;
   padding: 4px;
-  gap: 10px;
+  gap: 12px;
   align-items: stretch;
 }
 html.is-landscape-mode .card {
   padding: 8px 10px;
-  border-radius: 18px;
+  border-radius: 20px;
 }
 html.is-landscape-mode .card-cur {
   flex: 61 1 0;
@@ -687,12 +692,12 @@ html.is-landscape-mode .card-beats {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   margin-top: 2px;
 }
 html.is-landscape-mode .card-beats i {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--bg-subcard);
   transition: background-color .06s linear, box-shadow .08s ease, transform .08s ease;
@@ -704,8 +709,8 @@ html.is-landscape-mode .card-beats i.on.c-yellow { background: var(--neon-yellow
 html.is-landscape-mode .card-beats i.on.c-red { background: var(--neon-red); box-shadow: 0 0 6px var(--neon-red), 0 0 12px var(--neon-red-glow); }
 
 /* 紧凑横屏：标题在上方 */
-html.is-landscape-mode .card-cur .nm { font-size: clamp(22px, 6.8vmin, 30px); }
-html.is-landscape-mode .card-cur .chord-name.is-long .nm { font-size: clamp(18px, 5.4vmin, 24px); }
+html.is-landscape-mode .card-cur .nm { font-size: clamp(26px, 8vmin, 36px); }
+html.is-landscape-mode .card-cur .chord-name.is-long .nm { font-size: clamp(20px, 6.2vmin, 28px); }
 html.is-landscape-mode .card-cur .tag { font-size: 11px; }
 html.is-landscape-mode .card-cur .diagram { padding-top: 2px; }
 
@@ -713,14 +718,14 @@ html.is-landscape-mode .card-cur .diagram { padding-top: 2px; }
 html.is-landscape-wide .card-cur {
   flex-direction: row;
   align-items: stretch;
-  padding: 8px 10px 8px 12px;
-  gap: 6px;
+  padding: 8px 12px 8px 14px;
+  gap: 8px;
 }
 html.is-landscape-wide .card-cur .card-head {
   flex: 0 0 auto;
-  min-width: 64px;
-  max-width: 32%;
-  gap: 6px;
+  min-width: 74px;
+  max-width: 35%;
+  gap: 8px;
 }
 html.is-landscape-wide .card-cur .chord-name {
   flex-direction: column;
@@ -729,11 +734,11 @@ html.is-landscape-wide .card-cur .chord-name {
   gap: 5px;
   text-align: center;
 }
-html.is-landscape-wide .card-cur .nm { font-size: clamp(28px, 9.5vmin, 44px); }
-html.is-landscape-wide .card-cur .chord-name.is-long .nm { font-size: clamp(19px, 6.4vmin, 28px); }
+html.is-landscape-wide .card-cur .nm { font-size: clamp(34px, min(12.5vmin, 6.2vmax), 56px); }
+html.is-landscape-wide .card-cur .chord-name.is-long .nm { font-size: clamp(22px, min(8vmin, 4vmax), 34px); }
 html.is-landscape-wide .card-cur .tag {
-  font-size: 11px;
-  padding: 2px 7px;
+  font-size: 12px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--bg-subcard);
   color: var(--text-muted);
@@ -741,7 +746,7 @@ html.is-landscape-wide .card-cur .tag {
 html.is-landscape-wide .card-cur .card-beats {
   margin-top: 4px;
   flex-wrap: wrap;
-  max-width: 64px;
+  max-width: 74px;
 }
 html.is-landscape-wide .card-cur .diagram {
   flex: 1;
@@ -751,9 +756,9 @@ html.is-landscape-wide .card-cur .diagram {
 }
 
 /* 下一拍预告卡 */
-html.is-landscape-mode .card-next .nm { font-size: clamp(18px, 5.4vmin, 24px); }
-html.is-landscape-mode .card-next .chord-name.is-long .nm { font-size: clamp(15px, 4.4vmin, 20px); }
-html.is-landscape-mode .card-next .tag { font-size: 10px; }
+html.is-landscape-mode .card-next .nm { font-size: clamp(22px, min(7.2vmin, 3.8vmax), 32px); }
+html.is-landscape-mode .card-next .chord-name.is-long .nm { font-size: clamp(17px, min(5.4vmin, 3vmax), 24px); }
+html.is-landscape-mode .card-next .tag { font-size: 11px; }
 html.is-landscape-mode .card-next .diagram { padding-top: 2px; }
 
 /* 横屏隐藏独立底栏节拍灯条与统计小字，改由和弦图自身作为节拍亮点 */
@@ -806,27 +811,27 @@ html.is-landscape-mode .controls {
   width: 100%;
   height: 100%;
   margin: 0;
-  padding: clamp(8px, 2.8vmin, 14px) 8px;
+  padding: clamp(12px, 3.8vmin, 18px) 10px;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
-  border-radius: 18px;
+  border-radius: 20px;
   box-shadow: var(--shadow);
 }
 html.is-landscape-mode .bpm { order: 1; justify-self: auto; gap: 4px; }
-html.is-landscape-mode .step { width: 30px; height: 30px; font-size: 18px; }
-html.is-landscape-mode .bpm-val { min-width: 36px; }
-html.is-landscape-mode .bpm-val b { font-size: 21px; }
+html.is-landscape-mode .step { width: 34px; height: 34px; font-size: 20px; }
+html.is-landscape-mode .bpm-val { min-width: 40px; }
+html.is-landscape-mode .bpm-val b { font-size: 24px; }
 html.is-landscape-mode .play-btn {
   order: 2;
-  width: clamp(58px, 17.5vmin, 76px);
-  height: clamp(58px, 17.5vmin, 76px);
+  width: clamp(64px, 19vmin, 80px);
+  height: clamp(64px, 19vmin, 80px);
 }
 html.is-landscape-mode .play-btn svg {
-  width: clamp(26px, 8vmin, 34px);
-  height: clamp(26px, 8vmin, 34px);
+  width: clamp(30px, 8.8vmin, 36px);
+  height: clamp(30px, 8.8vmin, 36px);
 }
-html.is-landscape-mode .toggle { order: 3; justify-self: auto; width: 38px; height: 38px; }
-html.is-landscape-mode .toggle .ico { width: 20px; height: 20px; }
+html.is-landscape-mode .toggle { order: 3; justify-self: auto; width: 44px; height: 44px; }
+html.is-landscape-mode .toggle .ico { width: 22px; height: 22px; }
 
 /* 横屏下的抽屉、弹窗与提示 */
 html.is-landscape-mode .drawer { width: min(360px, 62%); }
