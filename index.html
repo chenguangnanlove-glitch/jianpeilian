@@ -6,11 +6,34 @@
   <meta name="theme-color" content="#F4F7FB">
   <title>简陪练</title>
   <script>
-    try { var t = localStorage.getItem('jian_peilian_theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+    (function () {
+      var r = document.documentElement;
+      try {
+        var t = localStorage.getItem('jian_peilian_theme');
+        if (t === 'dark' || t === 'light') r.setAttribute('data-theme', t);
+      } catch (e) {}
+      var want = false;
+      try { want = localStorage.getItem('jian_peilian_landscape') === '1'; } catch (e) {}
+      var w = window.innerWidth, h = window.innerHeight;
+      var nat = w > h && h <= 540;
+      var port = h >= w && w < 768;
+      var sim = want && port;
+      var land = nat || sim;
+      var ew = sim ? h : w, eh = sim ? w : h;
+      r.classList.toggle('is-landscape-mode', land);
+      r.classList.toggle('is-sim-landscape', sim);
+      r.classList.toggle('is-landscape-wide', land && ew >= 740 && ew / Math.max(eh, 1) >= 1.85);
+      r.classList.toggle('is-mobile-portrait', port && !sim);
+      if (sim) {
+        r.style.setProperty('--sim-w', h + 'px');
+        r.style.setProperty('--sim-h', w + 'px');
+      }
+    })();
   </script>
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body>
+  <div id="stageRoot" class="stage-root">
 
   <!-- ===== 学生端 · 练琴主屏 ===== -->
   <div id="practice" class="app">
@@ -31,6 +54,18 @@
       </button>
       <div id="seqDots" class="seq-dots" aria-hidden="true"></div>
       <div class="top-actions">
+        <button id="orientBtn" class="icon-btn orient-btn" type="button" aria-pressed="false" aria-label="横屏练琴" hidden>
+          <svg class="ico ico-to-land" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="7" width="14" height="10" rx="2"/>
+            <path d="M18.5 5.5A6.5 6.5 0 0 1 21 11"/>
+            <path d="M21 8.5V11h-2.5"/>
+          </svg>
+          <svg class="ico ico-to-port" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="7" y="3" width="10" height="14" rx="2"/>
+            <path d="M18.5 18.5A6.5 6.5 0 0 1 13 21"/>
+            <path d="M15.5 21H13v-2.5"/>
+          </svg>
+        </button>
         <button id="helpBtn" class="icon-btn" type="button" aria-label="设置与说明">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 7h16M4 12h16M4 17h16"/>
@@ -316,10 +351,11 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
 
   <script src="js/chords.js"></script>
   <script src="js/svg-renderer.js"></script>
   <script src="js/audio-engine.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/app.js?v=2"></script>
 </body>
 </html>

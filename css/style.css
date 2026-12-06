@@ -64,6 +64,8 @@ button:disabled { cursor: default; }
 .ico .fill { fill: currentColor; stroke: none; }
 .ico .knob { fill: var(--bg-page); stroke: currentColor; stroke-width: 1.9; }
 
+.stage-root { width: 100%; height: 100%; }
+
 /* ---------- 练琴主屏 ---------- */
 .app {
   height: 100vh;
@@ -119,6 +121,10 @@ button:disabled { cursor: default; }
 .icon-btn:hover { background: var(--bg-subcard); }
 .ico-sun, [data-theme="dark"] .ico-moon { display: none; }
 [data-theme="dark"] .ico-sun { display: block; }
+.orient-btn .ico-to-port { display: none; }
+html.is-sim-landscape .orient-btn .ico-to-land { display: none; }
+html.is-sim-landscape .orient-btn .ico-to-port { display: block; }
+html.is-sim-landscape .orient-btn { color: var(--accent-primary); background: var(--bg-subcard); }
 
 .stage {
   flex: 1;
@@ -149,7 +155,7 @@ button:disabled { cursor: default; }
   transform: scale(1.03);
 }
 
-.chord-name { display: flex; align-items: baseline; gap: 4px; line-height: 1; font-weight: 700; letter-spacing: -0.02em; }
+.chord-name { display: flex; align-items: baseline; gap: 4px; max-width: 100%; white-space: nowrap; line-height: 1; font-weight: 700; letter-spacing: -0.02em; }
 .card-cur .nm { font-size: clamp(40px, 8vh, 84px); }
 .card-next .nm { font-size: clamp(24px, 4.5vh, 44px); }
 .tag { color: var(--text-muted); font-weight: 500; letter-spacing: 0; }
@@ -521,7 +527,7 @@ button:disabled { cursor: default; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- 响应式 ---------- */
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 541px) {
   .stage { padding: 16px 24px 8px; }
   .card { border-radius: 24px; padding: 20px 16px 16px; }
   .play-btn { width: 84px; height: 84px; }
@@ -532,6 +538,221 @@ button:disabled { cursor: default; }
   .play-btn { width: 60px; height: 60px; }
   .play-btn svg { width: 28px; height: 28px; }
 }
+
+/* ---------- 手机竖屏比例优化 ---------- */
+html.is-mobile-portrait .stage {
+  align-items: center;
+  gap: 10px;
+}
+html.is-mobile-portrait .card {
+  padding: 12px 6px 10px;
+}
+html.is-mobile-portrait .card-cur {
+  width: 62%;
+  height: min(100%, 420px);
+}
+html.is-mobile-portrait .card-next {
+  width: 35%;
+  height: min(74%, 310px);
+  padding: 10px 4px 8px;
+}
+html.is-mobile-portrait .card-cur .nm { font-size: clamp(26px, min(6vh, 9.2vw), 46px); }
+html.is-mobile-portrait .card-cur .chord-name.is-long .nm { font-size: clamp(20px, min(5vh, 7.2vw), 36px); }
+html.is-mobile-portrait .card-next .nm { font-size: clamp(16px, min(3.4vh, 5.2vw), 24px); }
+html.is-mobile-portrait .card-next .chord-name.is-long .nm { font-size: clamp(13px, min(2.8vh, 4.2vw), 20px); }
+html.is-mobile-portrait .card-cur .tag { font-size: clamp(11px, 3vw, 14px); }
+html.is-mobile-portrait .card-next .tag { font-size: 10px; }
+html.is-mobile-portrait .diagram { padding-top: 4px; }
+
+/* ---------- 模拟横屏（锁屏竖持一键旋转） ---------- */
+html.is-sim-landscape .stage-root {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: var(--sim-w, 100dvh);
+  height: var(--sim-h, 100vw);
+  transform: translate(-50%, -50%) rotate(90deg);
+  overflow: hidden;
+  background: var(--bg-page);
+}
+
+/* ---------- 手机横屏驾驶舱布局（物理横屏 + 模拟横屏共用） ---------- */
+html.is-landscape-mode .app {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(126px, 18.5vmax, 166px);
+  grid-template-rows: 36px minmax(0, 1fr) 20px;
+  grid-template-areas:
+    "topbar rail"
+    "stage  rail"
+    "beats  stats";
+  column-gap: 10px;
+  row-gap: 4px;
+  padding:
+    max(4px, env(safe-area-inset-top))
+    max(8px, env(safe-area-inset-right))
+    max(4px, env(safe-area-inset-bottom))
+    max(8px, env(safe-area-inset-left));
+}
+html.is-sim-landscape .app {
+  padding: 4px max(8px, env(safe-area-inset-top)) 4px max(8px, env(safe-area-inset-bottom));
+}
+
+html.is-landscape-mode .topbar {
+  grid-area: topbar;
+  height: 36px;
+  padding: 0 2px;
+}
+html.is-landscape-mode .inst-pill {
+  height: 28px;
+  padding: 0 10px 0 8px;
+  font-size: 13px;
+  gap: 5px;
+}
+html.is-landscape-mode .inst-pill .ico { width: 16px; height: 16px; }
+html.is-landscape-mode .inst-pill .ico-swap { width: 14px; height: 14px; }
+html.is-landscape-mode .seq-dots { gap: 5px; }
+html.is-landscape-mode .seq-dots i { width: 7px; height: 7px; }
+html.is-landscape-mode .seq-dots i.on { width: 18px; }
+html.is-landscape-mode .icon-btn { width: 32px; height: 32px; }
+html.is-landscape-mode .icon-btn .ico { width: 18px; height: 18px; }
+
+html.is-landscape-mode .stage {
+  grid-area: stage;
+  padding: 4px;
+  gap: 10px;
+  align-items: stretch;
+}
+html.is-landscape-mode .card {
+  padding: 6px 10px;
+  border-radius: 18px;
+}
+html.is-landscape-mode .card-cur {
+  flex: 60 1 0;
+  width: auto;
+}
+html.is-landscape-mode .card-next {
+  flex: 40 1 0;
+  width: auto;
+  height: 90%;
+  align-self: center;
+  padding: 6px 8px;
+}
+html.is-landscape-mode .card-next.is-preview {
+  transform: scale(1.02);
+}
+
+/* 紧凑横屏（如 667x375）：标题在上方，保留简洁比例 */
+html.is-landscape-mode .card-cur .nm { font-size: clamp(20px, 6.4vmin, 28px); }
+html.is-landscape-mode .card-cur .chord-name.is-long .nm { font-size: clamp(17px, 5.2vmin, 23px); }
+html.is-landscape-mode .card-cur .tag { font-size: 11px; }
+html.is-landscape-mode .card-cur .diagram { padding-top: 2px; }
+
+/* 宽横屏（如 844x390 / 932x430）：当前和弦左名右图，把全部纵向高度留给指板 */
+html.is-landscape-wide .card-cur {
+  flex-direction: row;
+  align-items: stretch;
+  padding: 8px 12px 8px 14px;
+  gap: 8px;
+}
+html.is-landscape-wide .card-cur .chord-name {
+  flex: 0 0 auto;
+  min-width: 70px;
+  max-width: 34%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+}
+html.is-landscape-wide .card-cur .nm { font-size: clamp(28px, 9.2vmin, 42px); }
+html.is-landscape-wide .card-cur .chord-name.is-long .nm { font-size: clamp(20px, 6.5vmin, 29px); }
+html.is-landscape-wide .card-cur .tag {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-subcard);
+  color: var(--text-muted);
+}
+html.is-landscape-wide .card-cur .diagram {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding-top: 0;
+}
+
+/* 下一拍预告卡 */
+html.is-landscape-mode .card-next .nm { font-size: clamp(15px, 4.6vmin, 22px); }
+html.is-landscape-mode .card-next .chord-name.is-long .nm { font-size: clamp(13px, 3.8vmin, 18px); }
+html.is-landscape-mode .card-next .tag { font-size: 10px; }
+html.is-landscape-mode .card-next .diagram { padding-top: 2px; }
+
+/* 横屏控制区拆入左侧底条与右侧控制轨 */
+html.is-landscape-mode .dock { display: contents; }
+html.is-landscape-mode .beats {
+  grid-area: beats;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  align-self: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+html.is-landscape-mode .beats i { height: 8px; border-radius: 4px; }
+
+html.is-landscape-mode .controls {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  max-width: none;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: clamp(8px, 2.8vmin, 14px) 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+html.is-landscape-mode .bpm { order: 1; justify-self: auto; gap: 4px; }
+html.is-landscape-mode .step { width: 30px; height: 30px; font-size: 18px; }
+html.is-landscape-mode .bpm-val { min-width: 36px; }
+html.is-landscape-mode .bpm-val b { font-size: 21px; }
+html.is-landscape-mode .play-btn {
+  order: 2;
+  width: clamp(58px, 17.5vmin, 76px);
+  height: clamp(58px, 17.5vmin, 76px);
+}
+html.is-landscape-mode .play-btn svg {
+  width: clamp(26px, 8vmin, 34px);
+  height: clamp(26px, 8vmin, 34px);
+}
+html.is-landscape-mode .toggle { order: 3; justify-self: auto; width: 38px; height: 38px; }
+html.is-landscape-mode .toggle .ico { width: 20px; height: 20px; }
+
+html.is-landscape-mode .stats-line {
+  grid-area: stats;
+  height: auto;
+  margin: 0;
+  align-self: center;
+  font-size: 10px;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 横屏下的抽屉、弹窗与提示 */
+html.is-landscape-mode .drawer { width: min(360px, 62%); }
+html.is-sim-landscape .drawer { padding: 0 env(safe-area-inset-top) 0 0; }
+html.is-landscape-mode .drawer-head { height: 44px; }
+html.is-landscape-mode .drawer-body section { margin-bottom: 14px; }
+html.is-landscape-mode .modal-card { width: min(320px, 70%); }
+html.is-landscape-mode .toast { bottom: 24px; max-width: 72%; }
 
 @media (prefers-reduced-motion: reduce) {
   .anchor-ring { animation: none; }

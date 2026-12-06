@@ -7,6 +7,7 @@
   var Audio = window.AudioEngine;
 
   var LS_THEME = 'jian_peilian_theme';
+  var LS_LANDSCAPE = 'jian_peilian_landscape';
   var LS_BEAT = 'jian_peilian_beat';
   var LS_STRUM = 'jian_peilian_strum';
   var LS_STATS = 'jian_peilian_stats';
@@ -115,7 +116,7 @@
   var el = {
     practice: $('practice'), teacher: $('teacher'), explorer: $('explorer'),
     instPill: $('instPill'), instName: $('instName'), seqDots: $('seqDots'),
-    helpBtn: $('helpBtn'), themeBtn: $('themeBtn'),
+    orientBtn: $('orientBtn'), helpBtn: $('helpBtn'), themeBtn: $('themeBtn'),
     curCard: $('curCard'), nextCard: $('nextCard'),
     beatsBox: $('beats'), beats: [],
     autoUpBtn: $('autoUpBtn'), playBtn: $('playBtn'),
@@ -195,6 +196,7 @@
     var name = card.querySelector('.chord-name');
     var diagram = card.querySelector('.diagram');
     name.textContent = '';
+    name.classList.toggle('is-long', chord.name.length >= 4);
     var nm = document.createElement('span');
     nm.className = 'nm';
     nm.textContent = chord.name;
@@ -430,6 +432,48 @@
     if (state.lock) return;
     var inst = state.inst === 'guitar' ? 'ukulele' : 'guitar';
     loadSequence(inst, C.LEVELS[inst][0].seq);
+  });
+
+  var wantLandscape = store.get(LS_LANDSCAPE) === '1';
+
+  function syncLandscape() {
+    var r = document.documentElement;
+    var w = window.innerWidth, h = window.innerHeight;
+    var onPractice = !el.practice.hidden;
+    var isNativeLand = w > h && h <= 540;
+    var isMobilePort = h >= w && w < 768;
+    var isSimLand = onPractice && wantLandscape && isMobilePort;
+    var isLandMode = isNativeLand || isSimLand;
+    var effW = isSimLand ? h : w;
+    var effH = isSimLand ? w : h;
+    var isLandWide = isLandMode && effW >= 740 && (effW / Math.max(effH, 1)) >= 1.85;
+
+    r.classList.toggle('is-landscape-mode', isLandMode);
+    r.classList.toggle('is-sim-landscape', isSimLand);
+    r.classList.toggle('is-landscape-wide', isLandWide);
+    r.classList.toggle('is-mobile-portrait', isMobilePort && !isSimLand);
+    if (isSimLand) {
+      r.style.setProperty('--sim-w', h + 'px');
+      r.style.setProperty('--sim-h', w + 'px');
+    } else {
+      r.style.removeProperty('--sim-w');
+      r.style.removeProperty('--sim-h');
+    }
+
+    el.orientBtn.hidden = !onPractice || (!isMobilePort && !isSimLand);
+    el.orientBtn.setAttribute('aria-pressed', String(isSimLand));
+    el.orientBtn.setAttribute('aria-label', isSimLand ? '退出横屏' : '横屏练琴');
+  }
+
+  el.orientBtn.addEventListener('click', function () {
+    wantLandscape = !wantLandscape;
+    store.set(LS_LANDSCAPE, wantLandscape ? '1' : '0');
+    syncLandscape();
+  });
+  window.addEventListener('resize', syncLandscape);
+  window.addEventListener('orientationchange', function () {
+    syncLandscape();
+    setTimeout(syncLandscape, 80);
   });
 
   document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
@@ -733,11 +777,13 @@
     el.explorer.hidden = true;
     el.teacher.hidden = false;
     el.teacher.scrollTop = 0;
+    syncLandscape();
   }
 
   el.tBack.addEventListener('click', function () {
     el.teacher.hidden = true;
     el.practice.hidden = false;
+    syncLandscape();
     renderAll();
   });
 
@@ -894,6 +940,7 @@
     el.teacher.hidden = true;
     el.explorer.hidden = false;
     el.explorer.scrollTop = 0;
+    syncLandscape();
     renderExplorer();
   }
 
@@ -901,9 +948,11 @@
     el.explorer.hidden = true;
     if (exp.from === 'teacher') {
       el.teacher.hidden = false;
+      syncLandscape();
       renderTeacher();
     } else {
       el.practice.hidden = false;
+      syncLandscape();
       renderAll();
     }
   }
@@ -1157,6 +1206,7 @@
     if (exp.queue.length < 2) return toast('请至少加入 2 个和弦');
     el.explorer.hidden = true;
     el.practice.hidden = false;
+    syncLandscape();
     loadSequence(exp.inst, exp.queue);
   });
 
@@ -1244,6 +1294,7 @@
   }
 
   // ---------- 启动 ----------
+  syncLandscape();
   renderAll();
   preloadCurrent();
 })();
