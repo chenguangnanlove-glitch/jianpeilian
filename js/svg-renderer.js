@@ -6,8 +6,9 @@
   var FRETS = 5;      // 显示 5 格
   var SX = 30;        // 弦间距
   var FY = 36;        // 品格高度
-  var PL = 36;        // 左侧留白（起始品位标注）
-  var PR = 14;
+  var PL_BASE = 18;   // 对称留白（第 1 品开放和弦居中）
+  var PL_FRET = 36;   // 左侧留白（起始品位标注）
+  var PR = 18;
   var PT = 36;        // 顶部留白（○ / ✕ / 空弦音名）
   var PB = 14;
   var R = 11.5;       // 指法圆点半径
@@ -29,9 +30,11 @@
     var C = global.JianChords;
     var n = C.INSTRUMENTS[inst].strings;
     var base = chord.baseFret || 1;
+    var pl = base > 1 ? PL_FRET : PL_BASE;
+    var pr = PR;
     var gw = (n - 1) * SX;
     var gh = FRETS * FY;
-    var W = PL + gw + PR;
+    var W = pl + gw + pr;
     var H = PT + gh + PB;
     anchors = anchors || new Set();
     opts = opts || {};
@@ -46,12 +49,12 @@
       'aria-label': chord.name + (chord.tag ? ' ' + chord.tag : '')
     });
 
-    var x = function (i) { return PL + i * SX; };
+    var x = function (i) { return pl + i * SX; };
     var y = function (fret) { return PT + (fret - base + 0.5) * FY; };
 
     // 品格线
     for (var f = 0; f <= FRETS; f++) {
-      svg.appendChild(el('line', { class: 'fret-line', x1: PL, y1: PT + f * FY, x2: PL + gw, y2: PT + f * FY }));
+      svg.appendChild(el('line', { class: 'fret-line', x1: pl, y1: PT + f * FY, x2: pl + gw, y2: PT + f * FY }));
     }
 
     // 弦（吉他低音弦略粗）
@@ -62,9 +65,9 @@
 
     // 弦枕 或 起始品位
     if (base === 1) {
-      svg.appendChild(el('rect', { class: 'nut', x: PL - 1.5, y: PT - 6, width: gw + 3, height: 7, rx: 1.5 }));
+      svg.appendChild(el('rect', { class: 'nut', x: pl - 1.5, y: PT - 6, width: gw + 3, height: 7, rx: 1.5 }));
     } else {
-      svg.appendChild(el('text', { class: 'fr-label', x: PL - 10, y: PT + 0.5 * FY, dy: '0.35em', 'text-anchor': 'end' }, base + 'fr'));
+      svg.appendChild(el('text', { class: 'fr-label', x: pl - 10, y: PT + 0.5 * FY, dy: '0.35em', 'text-anchor': 'end' }, base + 'fr'));
     }
 
     // 顶部空弦 ○ / 制音 ✕（音名/级数模式下空弦直接显示音名或级数）

@@ -119,6 +119,7 @@
     orientBtn: $('orientBtn'), helpBtn: $('helpBtn'), themeBtn: $('themeBtn'),
     curCard: $('curCard'), nextCard: $('nextCard'),
     beatsBox: $('beats'), beats: [],
+    cardBeatsBox: $('cardBeats'), cardBeats: [],
     autoUpBtn: $('autoUpBtn'), playBtn: $('playBtn'),
     bpmMinus: $('bpmMinus'), bpmPlus: $('bpmPlus'), bpmVal: $('bpmVal'),
     statsLine: $('statsLine'),
@@ -241,16 +242,36 @@
     var cfg = SIGS[state.sig];
     el.beatsBox.textContent = '';
     el.beats = [];
+    el.cardBeatsBox.textContent = '';
+    el.cardBeats = [];
     for (var i = 0; i < cfg.beats; i++) {
       var light = document.createElement('i');
       light.className = 'c-' + cfg.colors[i];
       el.beatsBox.appendChild(light);
       el.beats.push(light);
+
+      var dot = document.createElement('i');
+      dot.className = 'c-' + cfg.colors[i];
+      el.cardBeatsBox.appendChild(dot);
+      el.cardBeats.push(dot);
     }
   }
 
   function renderBeat(b) {
     el.beats.forEach(function (light, i) { light.classList.toggle('on', i === b); });
+    el.cardBeats.forEach(function (dot, i) { dot.classList.toggle('on', i === b); });
+    if (b >= 0) {
+      var color = SIGS[state.sig].colors[b];
+      el.curCard.setAttribute('data-beat', color);
+      el.curCard.setAttribute('data-beat-strong', b === 0 ? '1' : '0');
+      el.curCard.classList.remove('beat-hit');
+      void el.curCard.offsetWidth;
+      el.curCard.classList.add('beat-hit');
+    } else {
+      el.curCard.removeAttribute('data-beat');
+      el.curCard.removeAttribute('data-beat-strong');
+      el.curCard.classList.remove('beat-hit');
+    }
   }
 
   function bpmBounds() {
@@ -358,9 +379,27 @@
     Audio.preload(state.inst, state.seq, state.beatMode, SIGS[state.sig].beats);
   }
 
+  var wakeLock = null;
+  function acquireWakeLock() {
+    if (!navigator.wakeLock || wakeLock) return;
+    navigator.wakeLock.request('screen').then(function (lock) {
+      wakeLock = lock;
+      lock.addEventListener('release', function () {
+        if (wakeLock === lock) wakeLock = null;
+      });
+    }).catch(function () {});
+  }
+  function releaseWakeLock() {
+    if (!wakeLock) return;
+    var lock = wakeLock;
+    wakeLock = null;
+    lock.release().catch(function () {});
+  }
+
   function start() {
     Audio.unlock(); // 同步事件链内解锁（微信 / iOS）
     preloadCurrent();
+    acquireWakeLock();
     var ctx = Audio.context;
     state.playing = true;
     sched.nextTime = ctx.currentTime + 0.1;
@@ -383,6 +422,7 @@
     cancelAnimationFrame(sched.raf);
     sched.queue = [];
     Audio.silenceChord();
+    releaseWakeLock();
     el.playBtn.classList.remove('is-playing');
     el.playBtn.setAttribute('aria-label', '开始');
     el.nextCard.classList.remove('is-preview');
@@ -435,21 +475,42 @@
   });
 
   var wantLandscape = store.get(LS_LANDSCAPE) === '1';
+  var wasFullscreen = false;
+
+  function isFullscreenActive() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  function exitNativeFullscreen() {
+    if (screen.orientation && screen.orientation.unlock) {
+      try { screen.orientation.unlock(); } catch (e) {}
+    }
+    if (!isFullscreenActive()) return;
+    var exitFS = document.exitFullscreen || document.webkitExitFullscreen;
+    if (exitFS) {
+      try {
+        Promise.resolve(exitFS.call(document)).catch(function () {});
+      } catch (e) {}
+    }
+  }
 
   function syncLandscape() {
     var r = document.documentElement;
     var w = window.innerWidth, h = window.innerHeight;
     var onPractice = !el.practice.hidden;
+    var fs = isFullscreenActive();
     var isNativeLand = w > h && h <= 540;
     var isMobilePort = h >= w && w < 768;
     var isSimLand = onPractice && wantLandscape && isMobilePort;
     var isLandMode = isNativeLand || isSimLand;
     var effW = isSimLand ? h : w;
     var effH = isSimLand ? w : h;
-    var isLandWide = isLandMode && effW >= 740 && (effW / Math.max(effH, 1)) >= 1.85;
+    var isLandWide = isLandMode && effW >= 600 && (effW / Math.max(effH, 1)) >= 1.65;
+    var isOrientActive = isSimLand || fs;
 
     r.classList.toggle('is-landscape-mode', isLandMode);
     r.classList.toggle('is-sim-landscape', isSimLand);
+    r.classList.toggle('is-orient-active', isOrientActive);
     r.classList.toggle('is-landscape-wide', isLandWide);
     r.classList.toggle('is-mobile-portrait', isMobilePort && !isSimLand);
     if (isSimLand) {
@@ -460,16 +521,59 @@
       r.style.removeProperty('--sim-h');
     }
 
-    el.orientBtn.hidden = !onPractice || (!isMobilePort && !isSimLand);
-    el.orientBtn.setAttribute('aria-pressed', String(isSimLand));
-    el.orientBtn.setAttribute('aria-label', isSimLand ? '退出横屏' : '横屏练琴');
+    el.orientBtn.hidden = !onPractice || (!isMobilePort && !isSimLand && !fs);
+    el.orientBtn.setAttribute('aria-pressed', String(isOrientActive));
+    el.orientBtn.setAttribute('aria-label', isOrientActive ? '退出横屏' : '横屏练琴');
   }
 
   el.orientBtn.addEventListener('click', function () {
-    wantLandscape = !wantLandscape;
-    store.set(LS_LANDSCAPE, wantLandscape ? '1' : '0');
+    var active = isFullscreenActive() || document.documentElement.classList.contains('is-sim-landscape');
+    if (active) {
+      wantLandscape = false;
+      store.set(LS_LANDSCAPE, '0');
+      exitNativeFullscreen();
+      syncLandscape();
+      return;
+    }
+    wantLandscape = true;
+    store.set(LS_LANDSCAPE, '1');
     syncLandscape();
+
+    var root = document.documentElement;
+    var reqFS = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (reqFS) {
+      try {
+        Promise.resolve(reqFS.call(root)).then(function () {
+          if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').catch(function () {});
+          }
+          syncLandscape();
+          setTimeout(syncLandscape, 150);
+        }).catch(function () {
+          syncLandscape();
+        });
+      } catch (e) {
+        syncLandscape();
+      }
+    }
   });
+
+  function onFullscreenChange() {
+    var fs = isFullscreenActive();
+    if (wasFullscreen && !fs && !el.practice.hidden) {
+      wantLandscape = false;
+      store.set(LS_LANDSCAPE, '0');
+      if (screen.orientation && screen.orientation.unlock) {
+        try { screen.orientation.unlock(); } catch (e) {}
+      }
+    }
+    wasFullscreen = fs;
+    syncLandscape();
+    setTimeout(syncLandscape, 120);
+  }
+  document.addEventListener('fullscreenchange', onFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+
   window.addEventListener('resize', syncLandscape);
   window.addEventListener('orientationchange', function () {
     syncLandscape();
@@ -777,6 +881,7 @@
     el.explorer.hidden = true;
     el.teacher.hidden = false;
     el.teacher.scrollTop = 0;
+    if (isFullscreenActive()) exitNativeFullscreen();
     syncLandscape();
   }
 
@@ -940,6 +1045,7 @@
     el.teacher.hidden = true;
     el.explorer.hidden = false;
     el.explorer.scrollTop = 0;
+    if (isFullscreenActive()) exitNativeFullscreen();
     syncLandscape();
     renderExplorer();
   }
