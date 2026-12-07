@@ -484,6 +484,21 @@ html.is-orient-active .orient-btn { color: var(--accent-primary); background: va
 .t-actions { display: flex; gap: 8px; margin-top: 4px; }
 .t-actions .secondary-btn { flex: 0 0 auto; padding: 0 16px; height: 50px; border-radius: 14px; font-size: 14px; border: 1px solid var(--border-subtle); background: var(--bg-card); }
 .t-actions .primary-btn { flex: 1; margin-top: 0; }
+.share-box { margin-top: 10px; }
+.share-box .link-out { margin-top: 0; }
+.share-actions { display: flex; gap: 8px; margin-top: 8px; }
+.share-actions .secondary-btn {
+  flex: 1;
+  height: 40px;
+  border-radius: 12px;
+  font-size: 13px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+}
+.share-actions .share-wechat-btn {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
 
 /* ---------- 应用内弹窗 ---------- */
 .modal {

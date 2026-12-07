@@ -51,7 +51,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
   <div id="stageRoot" class="stage-root">
@@ -187,11 +187,7 @@
           <button type="button" data-sig="2/4">2/4</button>
           <button type="button" data-sig="6/8">6/8</button>
         </div>
-        <h3>和弦探索</h3>
-        <button id="openExplorer" class="explorer-entry" type="button">
-          <span>和弦库 &amp; 交互指板</span>
-          <small>点击指板识别和弦 · 查看音名/级数 · 自选练琴</small>
-        </button>
+        <div id="explorerEntryWrap"></div>
         <h3 style="margin-top:16px">关卡</h3>
         <div id="levelList" class="level-list"></div>
       </section>
@@ -281,7 +277,7 @@
 
       <section class="t-sec">
         <label class="switch-row">
-          <span>锁定模式<small>开启：学生只能练本组和弦；关闭：可自由切换内置关卡</small></span>
+          <span>锁定模式<small>开启：学生只能练本组和弦，隐藏关卡切换与和弦探索；关闭：可自由切换关卡与探索指板</small></span>
           <input id="tLock" class="switch" type="checkbox" checked>
         </label>
       </section>
@@ -290,7 +286,13 @@
         <button id="tSaveLevel" class="secondary-btn" type="button">存为我的关卡</button>
         <button id="tGen" class="primary-btn" type="button">生成学生陪练链接</button>
       </div>
-      <input id="tLink" class="text-input link-out" type="text" readonly hidden>
+      <div id="tShareBox" class="share-box" hidden>
+        <input id="tLink" class="text-input link-out" type="text" readonly>
+        <div class="share-actions">
+          <button id="tCopyLink" class="secondary-btn" type="button">复制纯链接</button>
+          <button id="tCopyWechat" class="secondary-btn share-wechat-btn" type="button">复制微信作业文案</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -383,6 +385,6 @@
   <script src="js/chords.js"></script>
   <script src="js/svg-renderer.js?v=3"></script>
   <script src="js/audio-engine.js"></script>
-  <script src="js/app.js?v=4"></script>
+  <script src="js/app.js?v=5"></script>
 </body>
 </html>

@@ -73,35 +73,95 @@
   }
   syncCustomNames();
 
-  // ---------- URL 作业参数 ----------
+  // ---------- URL 作业参数（紧凑 Base64URL + 旧版明文向后兼容） ----------
+  function toBase64Url(str) {
+    var bytes;
+    if (typeof TextEncoder !== 'undefined') {
+      bytes = new TextEncoder().encode(str);
+    } else {
+      var enc = unescape(encodeURIComponent(str));
+      bytes = new Uint8Array(enc.length);
+      for (var i = 0; i < enc.length; i++) bytes[i] = enc.charCodeAt(i);
+    }
+    var bin = '';
+    for (var j = 0; j < bytes.length; j++) bin += String.fromCharCode(bytes[j]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function fromBase64Url(token) {
+    var b64 = String(token).replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    if (typeof TextDecoder !== 'undefined') return new TextDecoder('utf-8').decode(bytes);
+    var pct = '';
+    for (var j = 0; j < bytes.length; j++) pct += '%' + ('0' + bytes[j].toString(16)).slice(-2);
+    return decodeURIComponent(pct);
+  }
+
   function parseParams() {
     var p = new URLSearchParams(location.search);
-    var inst = p.get('inst') === 'ukulele' ? 'ukulele' : 'guitar';
-    var seq = (p.get('chords') || '').split(',')
-      .map(function (s) { return s.trim(); })
-      .filter(function (id) { return id && C.get(inst, id); });
-    var assigned = seq.length > 0;
-    if (!assigned) seq = C.LEVELS[inst][0].seq.slice();
+    var savedStrum = ['1', '2', 'beat', 'off'].indexOf(store.get(LS_STRUM)) !== -1 ? store.get(LS_STRUM) : '1';
+    var savedBeat = ['click', 'zh', 'en', 'mute'].indexOf(store.get(LS_BEAT)) !== -1 ? store.get(LS_BEAT) : 'click';
 
-    var sig = SIGS[p.get('sig')] ? p.get('sig') : '4/4';
+    var tok = p.get('t');
+    if (tok) {
+      try {
+        var d = JSON.parse(fromBase64Url(tok));
+        if (d && typeof d === 'object') {
+          var inst = (d.i === 'u' || d.i === 'ukulele') ? 'ukulele' : 'guitar';
+          var rawChords = Array.isArray(d.c) ? d.c : String(d.c || '').split(',');
+          var seq = rawChords
+            .map(function (s) { return String(s).trim(); })
+            .filter(function (id) { return id && C.get(inst, id); });
+          var assigned = seq.length > 0;
+          if (!assigned) seq = C.LEVELS[inst][0].seq.slice();
+
+          var sig = SIGS[d.t] ? d.t : '4/4';
+          var sVal = d.s === 'b' ? 'beat' : (d.s === '0' ? 'off' : d.s);
+          var strum = ['1', '2', 'beat', 'off'].indexOf(sVal) !== -1 ? sVal : savedStrum;
+          var beatAlias = { c: 'click', z: 'zh', e: 'en', m: 'mute' };
+          var vVal = beatAlias[d.v] || d.v;
+          var beatMode = ['click', 'zh', 'en', 'mute'].indexOf(vVal) !== -1 ? vVal : savedBeat;
+
+          return {
+            inst: inst,
+            seq: seq,
+            sig: sig,
+            strum: strum,
+            beatMode: beatMode,
+            baseBpm: clampInt(d.b, BPM_MIN, BPM_MAX, 60),
+            autoUp: d.a === 1 || d.a === true || d.a === '1',
+            lock: assigned && (d.l === 1 || d.l === true || d.l === '1'),
+            note: typeof d.n === 'string' ? d.n.slice(0, 40) : ''
+          };
+        }
+      } catch (e) { /* 非法或损坏短码时自动回退明文或默认状态 */ }
+    }
+
+    var legInst = p.get('inst') === 'ukulele' ? 'ukulele' : 'guitar';
+    var legSeq = (p.get('chords') || '').split(',')
+      .map(function (s) { return s.trim(); })
+      .filter(function (id) { return id && C.get(legInst, id); });
+    var legAssigned = legSeq.length > 0;
+    if (!legAssigned) legSeq = C.LEVELS[legInst][0].seq.slice();
+
+    var legSig = SIGS[p.get('sig')] ? p.get('sig') : '4/4';
     var pStrum = p.get('strum');
-    var strum = ['1', '2', 'beat', 'off'].indexOf(pStrum) !== -1
-      ? pStrum
-      : (['1', '2', 'beat', 'off'].indexOf(store.get(LS_STRUM)) !== -1 ? store.get(LS_STRUM) : '1');
+    var legStrum = ['1', '2', 'beat', 'off'].indexOf(pStrum) !== -1 ? pStrum : savedStrum;
     var pBeat = p.get('beat');
-    var beatMode = ['click', 'zh', 'en', 'mute'].indexOf(pBeat) !== -1
-      ? pBeat
-      : (['click', 'zh', 'en', 'mute'].indexOf(store.get(LS_BEAT)) !== -1 ? store.get(LS_BEAT) : 'click');
+    var legBeat = ['click', 'zh', 'en', 'mute'].indexOf(pBeat) !== -1 ? pBeat : savedBeat;
 
     return {
-      inst: inst,
-      seq: seq,
-      sig: sig,
-      strum: strum,
-      beatMode: beatMode,
+      inst: legInst,
+      seq: legSeq,
+      sig: legSig,
+      strum: legStrum,
+      beatMode: legBeat,
       baseBpm: clampInt(p.get('bpm'), BPM_MIN, BPM_MAX, 60),
       autoUp: p.get('autoUp') === '1',
-      lock: assigned && p.get('lock') === '1',
+      lock: legAssigned && p.get('lock') === '1',
       note: (p.get('note') || '').slice(0, 40)
     };
   }
@@ -127,7 +187,7 @@
     noteBox: $('noteBox'), noteText: $('noteText'), drawerStats: $('drawerStats'),
     beatSeg: $('beatSeg'), strumSeg: $('strumSeg'), sigSeg: $('sigSeg'),
     levelBox: $('levelBox'), levelList: $('levelList'),
-    openExplorer: $('openExplorer'),
+    explorerEntryWrap: $('explorerEntryWrap'),
     toTeacher: $('toTeacher'), toast: $('toast'),
     modal: $('modal'), mTitle: $('mTitle'), mDesc: $('mDesc'),
     mInput: $('mInput'), mCancel: $('mCancel'), mOk: $('mOk'),
@@ -137,7 +197,9 @@
     tSig: $('tSig'), tStrum: $('tStrum'), tBeat: $('tBeat'),
     tBpm: $('tBpm'), tBpmVal: $('tBpmVal'), tAutoUp: $('tAutoUp'),
     tNote: $('tNote'), tNoteCount: $('tNoteCount'), tLock: $('tLock'),
-    tSaveLevel: $('tSaveLevel'), tGen: $('tGen'), tLink: $('tLink'),
+    tSaveLevel: $('tSaveLevel'), tGen: $('tGen'),
+    tShareBox: $('tShareBox'), tLink: $('tLink'),
+    tCopyLink: $('tCopyLink'), tCopyWechat: $('tCopyWechat'),
     eBack: $('eBack'), eInstBtn: $('eInstBtn'), eName: $('eName'), eAlts: $('eAlts'),
     eTones: $('eTones'), eStrum: $('eStrum'), eDiagram: $('eDiagram'),
     eFretMinus: $('eFretMinus'), eFretVal: $('eFretVal'), eFretPlus: $('eFretPlus'),
@@ -599,8 +661,30 @@
     renderSeg(el.strumSeg, 'data-strum', state.strum);
     renderSeg(el.sigSeg, 'data-sig', state.sig);
     el.levelBox.hidden = state.lock;
+    el.explorerEntryWrap.textContent = '';
     el.levelList.textContent = '';
     if (!state.lock) {
+      var expTitle = document.createElement('h3');
+      expTitle.textContent = '和弦探索';
+      var expBtn = document.createElement('button');
+      expBtn.id = 'openExplorer';
+      expBtn.className = 'explorer-entry';
+      expBtn.type = 'button';
+      var sp = document.createElement('span');
+      sp.textContent = '和弦库 & 交互指板';
+      var sm = document.createElement('small');
+      sm.textContent = '点击指板识别和弦 · 查看音名/级数 · 自选练琴';
+      expBtn.appendChild(sp);
+      expBtn.appendChild(sm);
+      expBtn.addEventListener('click', function () {
+        if (state.lock) return;
+        stop();
+        closeDrawer();
+        openExplorer('practice');
+      });
+      el.explorerEntryWrap.appendChild(expTitle);
+      el.explorerEntryWrap.appendChild(expBtn);
+
       var myLevels = readMyLevels().filter(function (lv) { return lv.inst === state.inst; });
       myLevels.concat(C.LEVELS[state.inst]).forEach(function (lv) {
         var b = document.createElement('button');
@@ -669,13 +753,6 @@
     renderBeat(-1);
     preloadCurrent();
     renderDrawer();
-  });
-
-  el.openExplorer.addEventListener('click', function () {
-    if (state.lock) return;
-    stop();
-    closeDrawer();
-    openExplorer('practice');
   });
 
   el.toTeacher.addEventListener('click', function () {
@@ -875,7 +952,7 @@
       note: state.note,
       lock: true
     };
-    el.tLink.hidden = true;
+    el.tShareBox.hidden = true;
     renderTeacher();
     el.practice.hidden = true;
     el.explorer.hidden = true;
@@ -965,17 +1042,32 @@
 
   function buildLink(d) {
     var base = location.href.split(/[?#]/)[0];
-    var q = '?inst=' + d.inst +
-      '&chords=' + d.seq.join(',') +
-      '&sig=' + encodeURIComponent(d.sig) +
-      '&strum=' + d.strum +
-      '&beat=' + d.beat +
-      '&bpm=' + d.bpm +
-      '&autoUp=' + (d.autoUp ? 1 : 0) +
-      '&lock=' + (d.lock ? 1 : 0);
+    var payload = {
+      i: d.inst === 'ukulele' ? 'u' : 'g',
+      c: d.seq.join(','),
+      b: d.bpm,
+      s: d.strum,
+      v: d.beat
+    };
+    if (d.sig !== '4/4') payload.t = d.sig;
+    if (d.autoUp) payload.a = 1;
+    if (d.lock) payload.l = 1;
     var note = d.note.trim();
-    if (note) q += '&note=' + encodeURIComponent(note);
-    return base + q;
+    if (note) payload.n = note;
+    return base + '?t=' + toBase64Url(JSON.stringify(payload));
+  }
+
+  function buildWechatCopy(d, link) {
+    var instName = C.INSTRUMENTS[d.inst].name;
+    var chordsText = d.seq.map(function (id) { return chordLabel(d.inst, id); }).join(' → ');
+    var meta = [d.bpm + ' BPM'];
+    if (d.sig !== '4/4') meta.push(d.sig + ' 拍');
+    if (d.autoUp) meta.push('自动提速');
+    var lines = ['【简陪练 · ' + instName + '作业】' + chordsText + '（' + meta.join(' · ') + '）'];
+    var note = d.note.trim();
+    if (note) lines.push('老师叮嘱：' + note);
+    lines.push(link);
+    return lines.join('\n');
   }
 
   function legacyCopy(text) {
@@ -999,17 +1091,51 @@
     return Promise.resolve(legacyCopy(text));
   }
 
-  el.tGen.addEventListener('click', function () {
-    if (draft.seq.length < 2) return toast('请至少选择 2 个和弦');
+  function refreshShareLink() {
+    if (draft.seq.length < 2) {
+      toast('请至少选择 2 个和弦');
+      return '';
+    }
     var link = buildLink(draft);
     el.tLink.value = link;
-    el.tLink.hidden = false;
+    el.tShareBox.hidden = false;
+    return link;
+  }
+
+  el.tGen.addEventListener('click', function () {
+    var link = refreshShareLink();
+    if (!link) return;
     copyText(link).then(function (ok) {
       if (ok) {
-        toast('已复制，可直接粘贴发给微信学生/家长');
+        toast('已复制短链接，可直接粘贴发给微信学生/家长');
       } else {
         el.tLink.select();
         toast('请长按复制下方链接');
+      }
+    });
+  });
+
+  el.tCopyLink.addEventListener('click', function () {
+    var link = refreshShareLink();
+    if (!link) return;
+    copyText(link).then(function (ok) {
+      if (ok) toast('已复制纯链接');
+      else {
+        el.tLink.select();
+        toast('请长按复制上方链接');
+      }
+    });
+  });
+
+  el.tCopyWechat.addEventListener('click', function () {
+    var link = refreshShareLink();
+    if (!link) return;
+    var msg = buildWechatCopy(draft, link);
+    copyText(msg).then(function (ok) {
+      if (ok) toast('已复制微信作业文案');
+      else {
+        el.tLink.select();
+        toast('当前环境不支持自动复制，请长按复制上方短链接');
       }
     });
   });
@@ -1034,6 +1160,7 @@
   }
 
   function openExplorer(from) {
+    if (from !== 'teacher' && state.lock) return;
     exp.from = from;
     exp.inst = from === 'teacher' ? draft.inst : state.inst;
     exp.queue = from === 'teacher' ? draft.seq : state.seq.slice();
