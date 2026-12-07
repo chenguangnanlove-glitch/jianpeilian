@@ -16,6 +16,12 @@
   var LOOKAHEAD = 0.12;   // 前瞻调度窗口（秒）
   var TICK = 25;          // 调度器唤醒间隔（毫秒），仅用于唤醒，拍点时间以 AudioContext.currentTime 为准
   var BPM_MIN = 40, BPM_MAX = 140;
+  var SHARE_ORIGIN = 'https://lian.nan-tuner.cc/';
+  var DEF_INST = 'guitar';
+  var DEF_BPM = 60;
+  var DEF_SIG = '4/4';
+  var DEF_STRUM = '1';
+  var DEF_BEAT = 'click';
 
   // 拍号配置：拍数、Gemini 四色霓虹灯序（蓝→绿→黄→红）、强弱重音（2强/1次强/0弱）、每小节2次扫弦拍位
   var SIGS = {
@@ -110,20 +116,27 @@
       try {
         var d = JSON.parse(fromBase64Url(tok));
         if (d && typeof d === 'object') {
-          var inst = (d.i === 'u' || d.i === 'ukulele') ? 'ukulele' : 'guitar';
-          var rawChords = Array.isArray(d.c) ? d.c : String(d.c || '').split(',');
-          var seq = rawChords
-            .map(function (s) { return String(s).trim(); })
-            .filter(function (id) { return id && C.get(inst, id); });
-          var assigned = seq.length > 0;
-          if (!assigned) seq = C.LEVELS[inst][0].seq.slice();
+          var inst = (d.i === 'u' || d.i === 'ukulele') ? 'ukulele' : DEF_INST;
+          var seq = [];
+          var assigned = false;
+          if (typeof d.k === 'number' && Math.floor(d.k) === d.k && d.k >= 0 && d.k < C.LEVELS[inst].length) {
+            seq = C.LEVELS[inst][d.k].seq.slice();
+            assigned = true;
+          } else {
+            var rawChords = Array.isArray(d.c) ? d.c : String(d.c || '').split(',');
+            seq = rawChords
+              .map(function (s) { return String(s).trim(); })
+              .filter(function (id) { return id && C.get(inst, id); });
+            assigned = seq.length > 0;
+            if (!assigned) seq = C.LEVELS[inst][0].seq.slice();
+          }
 
-          var sig = SIGS[d.t] ? d.t : '4/4';
+          var sig = SIGS[d.t] ? d.t : DEF_SIG;
           var sVal = d.s === 'b' ? 'beat' : (d.s === '0' ? 'off' : d.s);
-          var strum = ['1', '2', 'beat', 'off'].indexOf(sVal) !== -1 ? sVal : savedStrum;
+          var strum = ['1', '2', 'beat', 'off'].indexOf(sVal) !== -1 ? sVal : DEF_STRUM;
           var beatAlias = { c: 'click', z: 'zh', e: 'en', m: 'mute' };
           var vVal = beatAlias[d.v] || d.v;
-          var beatMode = ['click', 'zh', 'en', 'mute'].indexOf(vVal) !== -1 ? vVal : savedBeat;
+          var beatMode = ['click', 'zh', 'en', 'mute'].indexOf(vVal) !== -1 ? vVal : DEF_BEAT;
 
           return {
             inst: inst,
@@ -131,7 +144,7 @@
             sig: sig,
             strum: strum,
             beatMode: beatMode,
-            baseBpm: clampInt(d.b, BPM_MIN, BPM_MAX, 60),
+            baseBpm: clampInt(d.b, BPM_MIN, BPM_MAX, DEF_BPM),
             autoUp: d.a === 1 || d.a === true || d.a === '1',
             lock: assigned && (d.l === 1 || d.l === true || d.l === '1'),
             note: typeof d.n === 'string' ? d.n.slice(0, 40) : ''
@@ -1040,21 +1053,29 @@
     });
   });
 
+  function findBuiltinLevelIndex(inst, seq) {
+    var list = C.LEVELS[inst] || [];
+    for (var i = 0; i < list.length; i++) {
+      if (sameSeq(list[i].seq, seq)) return i;
+    }
+    return -1;
+  }
+
   function buildLink(d) {
-    var base = location.href.split(/[?#]/)[0];
-    var payload = {
-      i: d.inst === 'ukulele' ? 'u' : 'g',
-      c: d.seq.join(','),
-      b: d.bpm,
-      s: d.strum,
-      v: d.beat
-    };
-    if (d.sig !== '4/4') payload.t = d.sig;
+    var payload = {};
+    if (d.inst !== DEF_INST) payload.i = 'u';
+    var lvIdx = findBuiltinLevelIndex(d.inst, d.seq);
+    if (lvIdx !== -1) payload.k = lvIdx;
+    else payload.c = d.seq.join(',');
+    if (d.bpm !== DEF_BPM) payload.b = d.bpm;
+    if (d.sig !== DEF_SIG) payload.t = d.sig;
+    if (d.strum !== DEF_STRUM) payload.s = d.strum === 'beat' ? 'b' : (d.strum === 'off' ? '0' : d.strum);
+    if (d.beat !== DEF_BEAT) payload.v = d.beat === 'zh' ? 'z' : (d.beat === 'en' ? 'e' : (d.beat === 'mute' ? 'm' : d.beat));
     if (d.autoUp) payload.a = 1;
     if (d.lock) payload.l = 1;
     var note = d.note.trim();
     if (note) payload.n = note;
-    return base + '?t=' + toBase64Url(JSON.stringify(payload));
+    return SHARE_ORIGIN + '?t=' + toBase64Url(JSON.stringify(payload));
   }
 
   function buildWechatCopy(d, link) {
