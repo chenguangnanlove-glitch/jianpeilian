@@ -1,11 +1,11 @@
 /* 简陪练 · 网络优先离线兜底 Service Worker */
-var CACHE = 'jianpeilian-v1';
+var CACHE = 'jianpeilian-v2';
 var SHELL = [
   './',
   './index.html',
-  './manifest.webmanifest',
-  './icons/icon-192.png',
-  './icons/icon-512.png'
+  './manifest.webmanifest?v=2',
+  './icons/icon-192.png?v=2',
+  './icons/icon-512.png?v=2'
 ];
 
 self.addEventListener('install', function (e) {

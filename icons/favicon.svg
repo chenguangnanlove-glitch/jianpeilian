@@ -4,32 +4,41 @@
       <stop offset="0%" stop-color="#1B1E28"/>
       <stop offset="100%" stop-color="#0E0F12"/>
     </linearGradient>
-    <radialGradient id="glow" cx="50%" cy="46%" r="54%">
-      <stop offset="0%" stop-color="#D4AF37" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#D4AF37" stop-opacity="0"/>
-    </radialGradient>
+    <linearGradient id="bodyGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F2D57E"/>
+      <stop offset="55%" stop-color="#D4AF37"/>
+      <stop offset="100%" stop-color="#B88922"/>
+    </linearGradient>
   </defs>
   <rect x="6" y="6" width="500" height="500" rx="112" fill="url(#bg)" stroke="#2A2E39" stroke-width="6"/>
-  <rect x="6" y="6" width="500" height="500" rx="112" fill="url(#glow)"/>
-  <!-- Fret lines -->
-  <g stroke="#333A4A" stroke-width="5" stroke-linecap="round">
-    <line x1="148" y1="222" x2="364" y2="222"/>
-    <line x1="148" y1="296" x2="364" y2="296"/>
-    <line x1="148" y1="370" x2="364" y2="370"/>
+  <g transform="rotate(45 256 256)">
+    <!-- Tuning pegs -->
+    <g fill="#E5C158">
+      <rect x="224" y="96" width="14" height="8" rx="3.5"/>
+      <rect x="224" y="112" width="14" height="8" rx="3.5"/>
+      <rect x="224" y="128" width="14" height="8" rx="3.5"/>
+      <rect x="274" y="96" width="14" height="8" rx="3.5"/>
+      <rect x="274" y="112" width="14" height="8" rx="3.5"/>
+      <rect x="274" y="128" width="14" height="8" rx="3.5"/>
+    </g>
+    <!-- Headstock -->
+    <path d="M 241 144 L 235 90 Q 256 78 277 90 L 271 144 Z" fill="url(#bodyGrad)"/>
+    <!-- Acoustic body -->
+    <path d="M 256 252 C 296 252 318 270 316 294 C 314 311 298 319 298 330 C 298 341 338 351 338 386 C 338 419 304 436 256 436 C 208 436 174 419 174 386 C 174 351 214 341 214 330 C 214 319 198 311 196 294 C 194 270 216 252 256 252 Z" fill="url(#bodyGrad)"/>
+    <!-- Fretboard -->
+    <rect x="242" y="142" width="28" height="146" rx="2" fill="#181A22"/>
+    <!-- Soundhole + rosette -->
+    <circle cx="256" cy="312" r="29" fill="#12141B" stroke="#F6DE92" stroke-width="4.5"/>
+    <!-- Bridge -->
+    <rect x="220" y="370" width="72" height="16" rx="5" fill="#181A22"/>
+    <!-- Strings -->
+    <g stroke="#F8FAFC" stroke-width="2" opacity="0.65">
+      <line x1="247" y1="142" x2="245" y2="374"/>
+      <line x1="253" y1="142" x2="252" y2="374"/>
+      <line x1="259" y1="142" x2="260" y2="374"/>
+      <line x1="265" y1="142" x2="267" y2="374"/>
+    </g>
+    <!-- Emerald accent note -->
+    <circle cx="259" cy="216" r="7.5" fill="#34D399"/>
   </g>
-  <!-- String lines -->
-  <g stroke="#64748B" stroke-linecap="round" opacity="0.72">
-    <line x1="148" y1="148" x2="148" y2="370" stroke-width="6.5"/>
-    <line x1="220" y1="148" x2="220" y2="370" stroke-width="5.5"/>
-    <line x1="292" y1="148" x2="292" y2="370" stroke-width="4.8"/>
-    <line x1="364" y1="148" x2="364" y2="370" stroke-width="4.2"/>
-  </g>
-  <!-- Nut -->
-  <rect x="142" y="136" width="228" height="14" rx="5" fill="#F8FAFC"/>
-  <!-- Anchor finger halo -->
-  <circle cx="364" cy="185" r="35" fill="none" stroke="#34D399" stroke-width="6" opacity="0.95"/>
-  <!-- Chord finger dots (C-style diagonal) -->
-  <circle cx="148" cy="333" r="23" fill="#D4AF37"/>
-  <circle cx="220" cy="259" r="23" fill="#D4AF37"/>
-  <circle cx="364" cy="185" r="23" fill="#D4AF37"/>
 </svg>
