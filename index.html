@@ -5,12 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#F4F7FB">
   <title>简陪练</title>
+  <meta name="description" content="极简吉他 &amp; 尤克里里基础和弦转换陪练与交互指板探索工具，支持横竖屏与微信点开即用。">
+  <meta name="application-name" content="简陪练">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="简陪练">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="简陪练 · 吉他 / 尤克里里和弦陪练">
+  <meta property="og:description" content="极简吉他 &amp; 尤克里里基础和弦转换陪练与交互指板探索，支持节奏提示、保留指高亮与作业派发。">
+  <meta property="og:image" content="icons/icon-512.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <script>
     (function () {
       var r = document.documentElement;
       try {
         var t = localStorage.getItem('jian_peilian_theme');
-        if (t === 'dark' || t === 'light') r.setAttribute('data-theme', t);
+        if (t === 'dark' || t === 'light') {
+          r.setAttribute('data-theme', t);
+          if (t === 'dark') {
+            var m = document.querySelector('meta[name="theme-color"]');
+            if (m) m.setAttribute('content', '#0E0F12');
+          }
+        }
       } catch (e) {}
       var want = false;
       try { want = localStorage.getItem('jian_peilian_landscape') === '1'; } catch (e) {}
@@ -363,6 +383,6 @@
   <script src="js/chords.js"></script>
   <script src="js/svg-renderer.js?v=3"></script>
   <script src="js/audio-engine.js"></script>
-  <script src="js/app.js?v=3"></script>
+  <script src="js/app.js?v=4"></script>
 </body>
 </html>
