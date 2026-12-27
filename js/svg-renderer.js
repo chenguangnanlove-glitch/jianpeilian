@@ -7,10 +7,10 @@
   var SX = 30;        // 弦间距
   var FY = 36;        // 品格高度
   var PL_BASE = 18;   // 对称留白（第 1 品开放和弦居中）
-  var PL_FRET = 36;   // 左侧留白（起始品位标注）
+  var PL_FRET = 42;   // 左侧留白（中文起始品位标注）
   var PR = 18;
   var PT = 36;        // 顶部留白（○ / ✕ / 空弦音名）
-  var PB = 14;
+  var PB = 26;        // 底部留白（弦序标注）
   var R = 11.5;       // 指法圆点半径
 
   function el(tag, attrs, text) {
@@ -67,7 +67,7 @@
     if (base === 1) {
       svg.appendChild(el('rect', { class: 'nut', x: pl - 1.5, y: PT - 6, width: gw + 3, height: 7, rx: 1.5 }));
     } else {
-      svg.appendChild(el('text', { class: 'fr-label', x: pl - 10, y: PT + 0.5 * FY, dy: '0.35em', 'text-anchor': 'end' }, base + 'fr'));
+      svg.appendChild(el('text', { class: 'fr-label', x: pl - 8, y: PT + 0.5 * FY, dy: '0.35em', 'text-anchor': 'end' }, base + '品'));
     }
 
     // 顶部空弦 ○ / 制音 ✕（音名/级数模式下空弦直接显示音名或级数）
@@ -156,6 +156,17 @@
           }));
         }
       }
+    }
+
+    // 底部弦序标注（吉他 6→1，尤克里里 4→1）
+    for (var snIdx = 0; snIdx < n; snIdx++) {
+      svg.appendChild(el('text', {
+        class: 'str-num',
+        x: x(snIdx),
+        y: PT + gh + 15,
+        dy: '0.35em',
+        'text-anchor': 'middle'
+      }, String(n - snIdx)));
     }
 
     return svg;

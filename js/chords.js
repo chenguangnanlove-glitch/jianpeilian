@@ -12,9 +12,17 @@
     { id: 'open',   name: '基础开放' },
     { id: 'barre',  name: '横按' },
     { id: '7th',    name: '七和弦' },
-    { id: 'color',  name: '色彩' },
+    { id: 'color',  name: '色彩(加音/挂留)' },
     { id: 'custom', name: '自定义' }
   ];
+
+  function catName(inst, catId) {
+    if (catId === 'barre' && inst === 'ukulele') return '进阶指法';
+    for (var i = 0; i < CATEGORIES.length; i++) {
+      if (CATEGORIES[i].id === catId) return CATEGORIES[i].name;
+    }
+    return catId;
+  }
 
   /*
    * frets / fingers 数组顺序与图上从左到右一致（最粗弦 → 1 弦）。
@@ -115,7 +123,8 @@
     ukulele: [
       { name: '入门第 1 关', seq: ['C', 'Am'] },
       { name: '入门第 2 关', seq: ['C', 'Am', 'F', 'G'] },
-      { name: '横按突破 · 进阶', seq: ['F', 'Bb', 'C', 'F', 'G', 'Bm', 'Em', 'A'] }
+      { name: '进阶转换 · 流行', seq: ['Am', 'F', 'C', 'G'] },
+      { name: '进阶转换 · 民谣', seq: ['G', 'Em', 'C', 'D'] }
     ]
   };
 
@@ -339,6 +348,7 @@
   global.JianChords = {
     INSTRUMENTS: INSTRUMENTS,
     CATEGORIES: CATEGORIES,
+    catName: catName,
     CHORDS: CHORDS,
     LEVELS: LEVELS,
     get: get,

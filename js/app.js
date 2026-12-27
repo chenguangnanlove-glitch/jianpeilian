@@ -16,6 +16,7 @@
   var LOOKAHEAD = 0.12;   // 前瞻调度窗口（秒）
   var TICK = 25;          // 调度器唤醒间隔（毫秒），仅用于唤醒，拍点时间以 AudioContext.currentTime 为准
   var BPM_MIN = 40, BPM_MAX = 140;
+  var TARGET_ROUNDS = 4;
   var SHARE_ORIGIN = 'https://lian.nan-tuner.cc/';
   var DEF_INST = 'guitar';
   var DEF_BPM = 60;
@@ -182,6 +183,7 @@
   var state = parseParams();
   state.bpm = state.baseBpm;
   state.idx = 0;
+  state.sessionBars = 0;
   state.playing = false;
   state.roundsSinceUp = 0;
 
@@ -189,35 +191,41 @@
   var el = {
     practice: $('practice'), teacher: $('teacher'), explorer: $('explorer'),
     instPill: $('instPill'), instName: $('instName'), seqDots: $('seqDots'),
-    orientBtn: $('orientBtn'), helpBtn: $('helpBtn'), themeBtn: $('themeBtn'),
+    orientBtn: $('orientBtn'), orientLbl: $('orientLbl'),
+    helpBtn: $('helpBtn'), themeBtn: $('themeBtn'), themeLbl: $('themeLbl'),
+    curLevelTag: $('curLevelTag'), roundBadge: $('roundBadge'),
     curCard: $('curCard'), nextCard: $('nextCard'),
     beatsBox: $('beats'), beats: [],
     cardBeatsBox: $('cardBeats'), cardBeats: [],
-    autoUpBtn: $('autoUpBtn'), playBtn: $('playBtn'),
+    autoUpBtn: $('autoUpBtn'), playBtn: $('playBtn'), resetBtn: $('resetBtn'),
     bpmMinus: $('bpmMinus'), bpmPlus: $('bpmPlus'), bpmVal: $('bpmVal'),
     statsLine: $('statsLine'),
     drawer: $('drawer'), backdrop: $('backdrop'), drawerClose: $('drawerClose'),
     noteBox: $('noteBox'), noteText: $('noteText'), drawerStats: $('drawerStats'),
     beatSeg: $('beatSeg'), strumSeg: $('strumSeg'), sigSeg: $('sigSeg'),
-    levelBox: $('levelBox'), levelList: $('levelList'),
+    levelBox: $('levelBox'), myLevelWrap: $('myLevelWrap'), myLevelList: $('myLevelList'),
+    levelList: $('levelList'), legendBarre: $('legendBarre'),
     explorerEntryWrap: $('explorerEntryWrap'),
     toTeacher: $('toTeacher'), toast: $('toast'),
+    doneModal: $('doneModal'), dDesc: $('dDesc'), dBoost: $('dBoost'),
+    dRest: $('dRest'), dAgain: $('dAgain'),
     modal: $('modal'), mTitle: $('mTitle'), mDesc: $('mDesc'),
     mInput: $('mInput'), mCancel: $('mCancel'), mOk: $('mOk'),
     tBack: $('tBack'), tInst: $('tInst'), tLevels: $('tLevels'),
     tMyHead: $('tMyHead'), tMyLevels: $('tMyLevels'), tSeq: $('tSeq'),
-    tCats: $('tCats'), tLib: $('tLib'), tExplorer: $('tExplorer'),
+    tCats: $('tCats'), tCatHint: $('tCatHint'), tLib: $('tLib'), tExplorer: $('tExplorer'),
     tSig: $('tSig'), tStrum: $('tStrum'), tBeat: $('tBeat'),
     tBpm: $('tBpm'), tBpmVal: $('tBpmVal'), tAutoUp: $('tAutoUp'),
     tNote: $('tNote'), tNoteCount: $('tNoteCount'), tLock: $('tLock'),
     tSaveLevel: $('tSaveLevel'), tGen: $('tGen'),
     tShareBox: $('tShareBox'), tLink: $('tLink'),
     tCopyLink: $('tCopyLink'), tCopyWechat: $('tCopyWechat'),
+    tQrBox: $('tQrBox'), tQrImg: $('tQrImg'),
     eBack: $('eBack'), eInstBtn: $('eInstBtn'), eName: $('eName'), eAlts: $('eAlts'),
     eTones: $('eTones'), eStrum: $('eStrum'), eDiagram: $('eDiagram'),
     eFretMinus: $('eFretMinus'), eFretVal: $('eFretVal'), eFretPlus: $('eFretPlus'),
     eMode: $('eMode'), eClear: $('eClear'), eSaveChord: $('eSaveChord'),
-    eCats: $('eCats'), eLib: $('eLib'),
+    eCats: $('eCats'), eCatHint: $('eCatHint'), eLib: $('eLib'),
     eQueueTitle: $('eQueueTitle'), eQueueClear: $('eQueueClear'),
     eQueue: $('eQueue'), eAdd: $('eAdd'), eSaveLv: $('eSaveLv'), eGo: $('eGo')
   };
@@ -227,6 +235,7 @@
     document.documentElement.setAttribute('data-theme', t);
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', t === 'dark' ? '#0E0F12' : '#F4F7FB');
+    if (el.themeLbl) el.themeLbl.textContent = t === 'dark' ? '浅色' : '深色';
   }
   el.themeBtn.addEventListener('click', function () {
     var t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
@@ -294,17 +303,42 @@
     setCard(el.nextCard, nxt, C.anchors(state.inst, cur, nxt));
   }
 
+  function resolveLevelName(inst, seq, sig) {
+    var official = C.LEVELS[inst] || [];
+    for (var i = 0; i < official.length; i++) {
+      if (sameSeq(official[i].seq, seq)) return official[i].name;
+    }
+    var mine = readMyLevels();
+    for (var j = 0; j < mine.length; j++) {
+      var lv = mine[j];
+      if (lv.inst === inst && sameSeq(lv.seq, seq) && (!sig || !lv.sig || lv.sig === sig)) return lv.name;
+    }
+    return '';
+  }
+
   function renderHeader() {
+    document.documentElement.setAttribute('data-inst', state.inst);
     el.instName.textContent = C.INSTRUMENTS[state.inst].name;
     el.instPill.setAttribute('data-inst', state.inst);
     el.instPill.disabled = state.lock;
     el.instPill.classList.toggle('is-locked', state.lock);
+    var lvName = resolveLevelName(state.inst, state.seq, state.sig);
+    el.curLevelTag.textContent = lvName || (state.lock ? '老师作业' : '自定义练习');
+    if (el.legendBarre) el.legendBarre.hidden = state.inst === 'ukulele';
     el.seqDots.textContent = '';
     state.seq.forEach(function (_, i) {
       var d = document.createElement('i');
       if (i === state.idx) d.className = 'on';
       el.seqDots.appendChild(d);
     });
+    renderRound();
+  }
+
+  function renderRound() {
+    var len = Math.max(1, state.seq.length);
+    var curRound = Math.min(TARGET_ROUNDS, Math.floor(state.sessionBars / len) + 1);
+    el.roundBadge.textContent = '第 ' + curRound + '/' + TARGET_ROUNDS + ' 轮';
+    el.resetBtn.hidden = state.playing || state.sessionBars === 0;
   }
 
   function renderDots() {
@@ -378,7 +412,7 @@
   }
 
   // ---------- 前瞻调度器 ----------
-  var sched = { timer: 0, raf: 0, nextTime: 0, beat: 0, idx: 0, queue: [], first: true, barsInRound: 0 };
+  var sched = { timer: 0, raf: 0, nextTime: 0, beat: 0, idx: 0, barCount: 0, queue: [], first: true, finished: false };
 
   function shouldStrum(beat, cfg) {
     if (state.strum === 'off') return 0;
@@ -390,12 +424,24 @@
 
   function scheduler() {
     var ctx = Audio.context;
-    if (!state.playing || !ctx) return;
+    if (!state.playing || !ctx || sched.finished) return;
     var cfg = SIGS[state.sig];
+    var totalBars = TARGET_ROUNDS * state.seq.length;
     if (sched.nextTime < ctx.currentTime - 0.2) sched.nextTime = ctx.currentTime + 0.05;
     while (sched.nextTime < ctx.currentTime + LOOKAHEAD) {
+      if (sched.barCount >= totalBars) {
+        sched.queue.push({ time: sched.nextTime, done: true });
+        sched.finished = true;
+        return;
+      }
       var t = sched.nextTime;
-      sched.queue.push({ time: t, beat: sched.beat, idx: sched.idx, last: sched.beat === cfg.beats - 1 });
+      sched.queue.push({
+        time: t,
+        beat: sched.beat,
+        idx: sched.idx,
+        bar: sched.barCount,
+        last: sched.beat === cfg.beats - 1 && (sched.barCount + 1 < totalBars)
+      });
       Audio.playBeat(state.beatMode, sched.beat + 1, cfg.accents[sched.beat], t);
       var gain = shouldStrum(sched.beat, cfg);
       if (gain > 0) Audio.playChord(state.inst, state.seq[sched.idx], t, gain);
@@ -404,33 +450,42 @@
       if (sched.beat >= cfg.beats) {
         sched.beat = 0;
         sched.idx = (sched.idx + 1) % state.seq.length;
+        sched.barCount += 1;
       }
     }
     sched.timer = setTimeout(scheduler, TICK);
   }
 
   function draw() {
+    if (!state.playing) return;
     var now = Audio.context.currentTime;
-    while (sched.queue.length && sched.queue[0].time <= now) onBeat(sched.queue.shift());
+    while (sched.queue.length && sched.queue[0].time <= now) {
+      var ev = sched.queue.shift();
+      onBeat(ev);
+      if (!state.playing) return;
+    }
     sched.raf = requestAnimationFrame(draw);
   }
 
   function onBeat(ev) {
+    if (ev.done) {
+      finishSet();
+      return;
+    }
     if (ev.beat === 0) {
+      var prevCompleted = state.sessionBars;
+      state.sessionBars = ev.bar;
       if (sched.first) {
         sched.first = false;
-      } else {
-        sched.barsInRound += 1;
-        if (ev.idx === 0) {
-          if (sched.barsInRound >= state.seq.length) roundDone();
-          sched.barsInRound = 0;
-        }
+      } else if (ev.bar > prevCompleted && ev.bar % state.seq.length === 0) {
+        addRound();
       }
       if (ev.idx !== state.idx) {
         state.idx = ev.idx;
         renderCards();
         renderDots();
       }
+      renderRound();
       el.nextCard.classList.remove('is-preview');
     }
     if (ev.last) {
@@ -439,15 +494,44 @@
     renderBeat(ev.beat);
   }
 
-  function roundDone() {
-    addRound();
-    if (!state.autoUp) return;
-    state.roundsSinceUp += 1;
-    if (state.roundsSinceUp >= 4) {
-      state.roundsSinceUp = 0;
-      state.bpm = Math.min(state.bpm + 5, state.baseBpm + 20, BPM_MAX);
-      renderBpm();
+  function openDoneModal(boostMsg) {
+    var v = readStats();
+    el.dDesc.textContent = '已完成 ' + TARGET_ROUNDS + ' 轮和弦转换！' + (v.today ? '今日累计 ' + v.today + ' 轮。' : '');
+    if (boostMsg) {
+      el.dBoost.textContent = boostMsg;
+      el.dBoost.hidden = false;
+    } else {
+      el.dBoost.hidden = true;
     }
+    el.doneModal.hidden = false;
+    el.doneModal.setAttribute('aria-hidden', 'false');
+    setTimeout(function () { el.dAgain.focus(); }, 20);
+  }
+
+  function closeDoneModal() {
+    el.doneModal.hidden = true;
+    el.doneModal.setAttribute('aria-hidden', 'true');
+  }
+
+  function finishSet() {
+    addRound();
+    stop();
+    state.idx = 0;
+    state.sessionBars = 0;
+    state.roundsSinceUp = 0;
+    var boostMsg = '';
+    if (state.autoUp) {
+      var maxBpm = Math.min(state.baseBpm + 20, BPM_MAX);
+      if (state.bpm < maxBpm) {
+        var oldBpm = state.bpm;
+        state.bpm = Math.min(state.bpm + 5, maxBpm);
+        boostMsg = '已开启自动加速：下一组速度 ' + oldBpm + ' → ' + state.bpm + ' BPM';
+      } else {
+        boostMsg = '已达自动加速上限：' + state.bpm + ' BPM，继续稳练即可';
+      }
+    }
+    renderAll();
+    openDoneModal(boostMsg);
   }
 
   function preloadCurrent() {
@@ -472,6 +556,7 @@
   }
 
   function start() {
+    closeDoneModal();
     Audio.unlock(); // 同步事件链内解锁（微信 / iOS）
     preloadCurrent();
     acquireWakeLock();
@@ -480,11 +565,13 @@
     sched.nextTime = ctx.currentTime + 0.1;
     sched.beat = 0;
     sched.idx = state.idx;
+    sched.barCount = state.sessionBars;
     sched.queue = [];
     sched.first = true;
-    sched.barsInRound = 0;
+    sched.finished = false;
     el.playBtn.classList.add('is-playing');
     el.playBtn.setAttribute('aria-label', '暂停');
+    renderRound();
     renderStats();
     scheduler();
     sched.raf = requestAnimationFrame(draw);
@@ -496,17 +583,30 @@
     clearTimeout(sched.timer);
     cancelAnimationFrame(sched.raf);
     sched.queue = [];
+    sched.finished = false;
     Audio.silenceChord();
     releaseWakeLock();
     el.playBtn.classList.remove('is-playing');
     el.playBtn.setAttribute('aria-label', '开始');
     el.nextCard.classList.remove('is-preview');
     renderBeat(-1);
+    renderRound();
     renderStats();
+  }
+
+  function resetSession() {
+    stop();
+    state.idx = 0;
+    state.sessionBars = 0;
+    state.roundsSinceUp = 0;
+    renderCards();
+    renderDots();
+    renderRound();
   }
 
   function loadSequence(inst, seq, opts) {
     stop();
+    closeDoneModal();
     state.inst = inst;
     state.seq = seq.slice();
     if (opts) {
@@ -517,6 +617,7 @@
       if (opts.autoUp != null) state.autoUp = !!opts.autoUp;
     }
     state.idx = 0;
+    state.sessionBars = 0;
     state.roundsSinceUp = 0;
     renderAll();
     preloadCurrent();
@@ -524,6 +625,13 @@
 
   // ---------- 练琴主屏交互 ----------
   el.playBtn.addEventListener('click', function () { state.playing ? stop() : start(); });
+  el.resetBtn.addEventListener('click', resetSession);
+  el.dRest.addEventListener('click', closeDoneModal);
+  el.dAgain.addEventListener('click', function () {
+    closeDoneModal();
+    start();
+  });
+  el.doneModal.addEventListener('click', function (e) { if (e.target === el.doneModal) closeDoneModal(); });
 
   function stepBpm(d) {
     var b = bpmBounds();
@@ -541,6 +649,7 @@
     state.autoUp = !state.autoUp;
     state.roundsSinceUp = 0;
     renderBpm();
+    toast(state.autoUp ? '已开启自动加速：每完成 4 轮 +5 BPM' : '已关闭自动加速');
   });
 
   el.instPill.addEventListener('click', function () {
@@ -599,6 +708,7 @@
     el.orientBtn.hidden = !onPractice || (!isMobilePort && !isSimLand && !fs);
     el.orientBtn.setAttribute('aria-pressed', String(isOrientActive));
     el.orientBtn.setAttribute('aria-label', isOrientActive ? '退出横屏' : '横屏练琴');
+    if (el.orientLbl) el.orientLbl.textContent = isOrientActive ? '竖屏' : '横屏';
   }
 
   el.orientBtn.addEventListener('click', function () {
@@ -655,7 +765,10 @@
     setTimeout(syncLandscape, 80);
   });
 
-  document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) stop();
+    else if (state.playing) acquireWakeLock();
+  });
 
   // ---------- 说明抽屉 ----------
   function sameSeq(a, b) { return a.length === b.length && a.every(function (x, i) { return x === b[i]; }); }
@@ -664,6 +777,20 @@
     Array.prototype.forEach.call(container.children, function (b) {
       b.classList.toggle('on', b.getAttribute(attr) === activeVal);
     });
+  }
+
+  function makeLevelBtn(lv, onSelect) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'level-item' + (sameSeq(lv.seq, state.seq) && (!lv.sig || lv.sig === state.sig) ? ' on' : '');
+    var sp = document.createElement('span');
+    sp.textContent = lv.name + (lv.sig ? ' · ' + lv.sig : '');
+    var sm = document.createElement('small');
+    sm.textContent = lv.seq.map(function (id) { return chordLabel(state.inst, id); }).join(' → ');
+    b.appendChild(sp);
+    b.appendChild(sm);
+    b.addEventListener('click', onSelect);
+    return b;
   }
 
   function renderDrawer() {
@@ -675,6 +802,7 @@
     renderSeg(el.sigSeg, 'data-sig', state.sig);
     el.levelBox.hidden = state.lock;
     el.explorerEntryWrap.textContent = '';
+    el.myLevelList.textContent = '';
     el.levelList.textContent = '';
     if (!state.lock) {
       var expTitle = document.createElement('h3');
@@ -699,19 +827,22 @@
       el.explorerEntryWrap.appendChild(expBtn);
 
       var myLevels = readMyLevels().filter(function (lv) { return lv.inst === state.inst; });
-      myLevels.concat(C.LEVELS[state.inst]).forEach(function (lv) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'level-item' + (sameSeq(lv.seq, state.seq) ? ' on' : '');
-        b.innerHTML = '<span></span><small></small>';
-        b.firstChild.textContent = lv.name + (lv.sig ? ' · ' + lv.sig : '');
-        b.lastChild.textContent = lv.seq.map(function (id) { return chordLabel(state.inst, id); }).join(' → ');
-        b.addEventListener('click', function () {
-          loadSequence(state.inst, lv.seq, lv.id ? lv : null);
+      el.myLevelWrap.hidden = !myLevels.length;
+      myLevels.forEach(function (lv) {
+        el.myLevelList.appendChild(makeLevelBtn(lv, function () {
+          loadSequence(state.inst, lv.seq, lv);
           closeDrawer();
-        });
-        el.levelList.appendChild(b);
+        }));
       });
+
+      C.LEVELS[state.inst].forEach(function (lv) {
+        el.levelList.appendChild(makeLevelBtn(lv, function () {
+          loadSequence(state.inst, lv.seq, null);
+          closeDrawer();
+        }));
+      });
+    } else {
+      el.myLevelWrap.hidden = true;
     }
   }
 
@@ -732,6 +863,7 @@
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
       if (!el.modal.hidden) closeModal(false);
+      else if (!el.doneModal.hidden) closeDoneModal();
       else closeDrawer();
     }
   });
@@ -804,17 +936,28 @@
     return b;
   }
 
-  function renderCatTabs(container, current, includeAll, onSelect) {
+  function renderCatTabs(container, inst, current, includeAll, onSelect) {
     container.textContent = '';
     var list = includeAll ? [{ id: 'all', name: '全部' }].concat(C.CATEGORIES) : C.CATEGORIES;
     list.forEach(function (cat) {
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'cat-tab' + (cat.id === current ? ' on' : '');
-      b.textContent = cat.name;
+      b.textContent = cat.id === 'all' ? cat.name : (C.catName ? C.catName(inst, cat.id) : cat.name);
       b.addEventListener('click', function () { onSelect(cat.id); });
       container.appendChild(b);
     });
+  }
+
+  function renderCatHint(hintEl, catId) {
+    if (!hintEl) return;
+    if (catId === 'color') {
+      hintEl.textContent = '色彩和弦：如 add9 / sus4，在基础和弦上微调一两个音，让伴奏更有层次感。';
+      hintEl.hidden = false;
+    } else {
+      hintEl.textContent = '';
+      hintEl.hidden = true;
+    }
   }
 
   function renderSeqEditor(container, inst, seq, emptyHint, onChange) {
@@ -861,13 +1004,23 @@
 
     el.tLevels.textContent = '';
     C.LEVELS[draft.inst].forEach(function (lv) {
-      el.tLevels.appendChild(chip(lv.name, sameSeq(lv.seq, draft.seq), function () {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'level-item' + (sameSeq(lv.seq, draft.seq) ? ' on' : '');
+      var sp = document.createElement('span');
+      sp.textContent = lv.name;
+      var sm = document.createElement('small');
+      sm.textContent = lv.seq.map(function (id) { return chordLabel(draft.inst, id); }).join(' → ');
+      b.appendChild(sp);
+      b.appendChild(sm);
+      b.addEventListener('click', function () {
         draft.seq = lv.seq.slice();
         renderTeacher();
-      }));
+      });
+      el.tLevels.appendChild(b);
     });
 
-    // 老师自建关卡（本机持久化，可一键载入或删除）
+    // 老师自建关卡（本机持久化，可一键载入或确认后删除，并实时同步学生端）
     var allMine = readMyLevels();
     var mine = allMine.filter(function (lv) { return lv.inst === draft.inst; });
     el.tMyHead.hidden = !mine.length;
@@ -897,8 +1050,17 @@
       del.textContent = '×';
       del.setAttribute('aria-label', '删除关卡');
       del.addEventListener('click', function () {
-        saveMyLevels(readMyLevels().filter(function (x) { return x.id !== lv.id; }));
-        renderTeacher();
+        askConfirm({
+          title: '删除关卡',
+          desc: '确定删除「' + lv.name + '」吗？删除后无法恢复。'
+        }).then(function (ok) {
+          if (!ok) return;
+          saveMyLevels(readMyLevels().filter(function (x) { return x.id !== lv.id; }));
+          renderTeacher();
+          renderDrawer();
+          renderHeader();
+          toast('已删除关卡：' + lv.name);
+        });
       });
       wrap.appendChild(pick);
       wrap.appendChild(del);
@@ -907,10 +1069,11 @@
 
     renderSeqEditor(el.tSeq, draft.inst, draft.seq, '从下方和弦库点选', renderTeacher);
 
-    renderCatTabs(el.tCats, tCat, true, function (id) {
+    renderCatTabs(el.tCats, draft.inst, tCat, true, function (id) {
       tCat = id;
       renderTeacher();
     });
+    renderCatHint(el.tCatHint, tCat);
 
     el.tLib.textContent = '';
     if (tCat !== 'custom') {
@@ -1049,7 +1212,9 @@
       });
       saveMyLevels(list.slice(0, 30));
       renderTeacher();
-      toast('已保存到「我的关卡」');
+      renderDrawer();
+      renderHeader();
+      toast('已保存到「我的关卡」（仅存本机）');
     });
   });
 
@@ -1080,15 +1245,54 @@
 
   function buildWechatCopy(d, link) {
     var instName = C.INSTRUMENTS[d.inst].name;
+    var lvName = resolveLevelName(d.inst, d.seq, d.sig) || '自定义作业';
     var chordsText = d.seq.map(function (id) { return chordLabel(d.inst, id); }).join(' → ');
-    var meta = [d.bpm + ' BPM'];
-    if (d.sig !== '4/4') meta.push(d.sig + ' 拍');
-    if (d.autoUp) meta.push('自动提速');
-    var lines = ['【简陪练 · ' + instName + '作业】' + chordsText + '（' + meta.join(' · ') + '）'];
+    var meta = ['速度 ' + d.bpm + ' BPM', d.sig + ' 拍'];
+    if (d.autoUp) meta.push('自动加速');
+    var lines = [
+      '【简陪练 · ' + instName + '】' + lvName,
+      '和弦：' + chordsText,
+      '要求：' + meta.join(' · ')
+    ];
     var note = d.note.trim();
     if (note) lines.push('老师叮嘱：' + note);
-    lines.push(link);
+    lines.push('打开链接开练：' + link);
     return lines.join('\n');
+  }
+
+  function renderQr(url) {
+    if (!el.tQrBox || !el.tQrImg) return;
+    if (typeof window.qrcode !== 'function') {
+      el.tQrBox.hidden = true;
+      return;
+    }
+    try {
+      var qr = window.qrcode(0, 'L');
+      qr.addData(url);
+      qr.make();
+      var count = qr.getModuleCount();
+      var quiet = 4;
+      var cell = Math.max(4, Math.floor(240 / (count + quiet * 2)));
+      var size = (count + quiet * 2) * cell;
+      var canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      var ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, size, size);
+      ctx.fillStyle = '#000000';
+      for (var r = 0; r < count; r++) {
+        for (var c = 0; c < count; c++) {
+          if (qr.isDark(r, c)) {
+            ctx.fillRect((c + quiet) * cell, (r + quiet) * cell, cell, cell);
+          }
+        }
+      }
+      el.tQrImg.src = canvas.toDataURL('image/png');
+      el.tQrBox.hidden = false;
+    } catch (e) {
+      el.tQrBox.hidden = true;
+    }
   }
 
   function legacyCopy(text) {
@@ -1119,6 +1323,7 @@
     }
     var link = buildLink(draft);
     el.tLink.value = link;
+    renderQr(link);
     el.tShareBox.hidden = false;
     return link;
   }
@@ -1128,7 +1333,7 @@
     if (!link) return;
     copyText(link).then(function (ok) {
       if (ok) {
-        toast('已复制短链接，可直接粘贴发给微信学生/家长');
+        toast('链接已复制，可直接发微信');
       } else {
         el.tLink.select();
         toast('请长按复制下方链接');
@@ -1140,7 +1345,7 @@
     var link = refreshShareLink();
     if (!link) return;
     copyText(link).then(function (ok) {
-      if (ok) toast('已复制纯链接');
+      if (ok) toast('链接已复制');
       else {
         el.tLink.select();
         toast('请长按复制上方链接');
@@ -1156,7 +1361,7 @@
       if (ok) toast('已复制微信作业文案');
       else {
         el.tLink.select();
-        toast('当前环境不支持自动复制，请长按复制上方短链接');
+        toast('当前环境不支持自动复制，请长按复制上方链接');
       }
     });
   });
@@ -1263,7 +1468,7 @@
     }));
 
     // 工具栏
-    el.eFretVal.textContent = exp.baseFret + 'fr';
+    el.eFretVal.textContent = exp.baseFret + '品';
     el.eFretMinus.disabled = exp.baseFret <= 1;
     el.eFretPlus.disabled = exp.baseFret >= 8;
     Array.prototype.forEach.call(el.eMode.children, function (b) {
@@ -1271,10 +1476,11 @@
     });
 
     // 标准和弦库 + 自定义收藏库
-    renderCatTabs(el.eCats, exp.cat, false, function (id) {
+    renderCatTabs(el.eCats, exp.inst, exp.cat, false, function (id) {
       exp.cat = id;
       renderExplorer();
     });
+    renderCatHint(el.eCatHint, exp.cat);
     el.eLib.textContent = '';
     if (exp.cat === 'custom') {
       var curCustomId = C.encodeCustom(exp.frets);
@@ -1448,7 +1654,9 @@
         note: ''
       });
       saveMyLevels(list.slice(0, 30));
-      toast('已新建关卡「' + name + '」，可在关卡列表或派发台随时使用');
+      renderDrawer();
+      renderHeader();
+      toast('已新建关卡「' + name + '」（仅存本机）');
     });
   });
 

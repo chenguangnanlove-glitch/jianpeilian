@@ -1,5 +1,5 @@
 /* 简陪练 · 网络优先离线兜底 Service Worker */
-var CACHE = 'jianpeilian-v4';
+var CACHE = 'jianpeilian-v5';
 var SHELL = [
   './',
   './index.html',
